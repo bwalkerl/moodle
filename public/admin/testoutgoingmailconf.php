@@ -48,9 +48,15 @@ if (!empty($CFG->noemailever)) {
 
 $data = $form->get_data();
 if ($data) {
-    $emailuser = new stdClass();
-    $emailuser->email = $data->recipient;
-    $emailuser->id = -99;
+    if (!empty($data->detectuser) && $emailuser = \core_user::get_user_by_email($data->recipient)) {
+        // When sending to a real user display a profile link.
+        $profileurl = new \moodle_url('/user/view.php', ['id' => $emailuser->id]);
+        $emailuser->profilelink = html_writer::link($profileurl, s(fullname($emailuser)));
+    } else {
+        $emailuser = new stdClass();
+        $emailuser->email = $data->recipient;
+        $emailuser->id = -99;
+    }
 
     // Get the user who will send this email (From:).
     $emailuserfrom = $USER;
@@ -107,10 +113,18 @@ if ($data) {
         $CFG->debugsmtp = $debugsmtp;
     }
 
-    if ($success) {
+    // Email to suspended or no login users returns true without sending, and without any SMTP output.
+    $skipped = isset($emailuser->profilelink) && (!empty($emailuser->suspended) || $emailuser->auth === 'nologin');
+
+    if ($skipped) {
+        $notificationtype = 'notifyproblem';
+        $msg = get_string('testoutgoingmailconf_suspended', 'admin', ['profilelink' => $emailuser->profilelink]);
+    } else if ($success) {
         $msgparams = new stdClass();
-        $msgparams->fromemail = $emailuserfrom->email;
-        $msgparams->toemail = $emailuser->email;
+        $msgparams->fromemail = s($emailuserfrom->email);
+        $msgparams->toemail = isset($emailuser->profilelink)
+            ? $emailuser->profilelink . ' &lt;' . s($emailuser->email) . '&gt;'
+            : s($emailuser->email);
         $msg = get_string('testoutgoingmailconf_sentmail', 'admin', $msgparams);
         $notificationtype = 'notifysuccess';
     } else {

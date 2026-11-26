@@ -113,6 +113,8 @@ class provider implements
             'assignment' => 'privacy:metadata:assignmentid',
             'gradeid' => 'privacy:metadata:grade',
             'marker' => 'privacy:metadata:userid',
+            'considered' => 'privacy:metadata:calculation',
+            'contributing' => 'privacy:metadata:calculation',
         ];
         $assignallocatedusers = [
             'assignment' => 'privacy:metadata:assignmentid',

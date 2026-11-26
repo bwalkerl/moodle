@@ -122,6 +122,25 @@ final class agreement_method_test extends \advanced_testcase {
     }
 
     /**
+    * Explicit calculations use their standard readiness without recursing into the record.
+     */
+    public function test_explicit_calculation_readiness_does_not_recurse(): void {
+        $this->setup_resolution_requirements([40, 80]);
+        $method = $this->getMockBuilder(agreement_method::class)
+            ->setConstructorArgs([$this->assignment])
+            ->onlyMethods(['select_agreement_rule'])
+            ->getMock();
+        $method->set_resolution_record($this->grade->id, (object) [
+            'id' => $this->grade->id,
+            'gradeid' => $this->grade->id,
+            'method' => 'manual',
+            'calculation' => average::get_basename(),
+        ]);
+
+        $this->assertTrue($method->can_resolve_grade($this->grade));
+    }
+
+    /**
      * Calculation lookup does not apply actions, but grade resolution does.
      */
     public function test_apply_actions(): void {

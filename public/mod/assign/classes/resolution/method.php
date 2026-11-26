@@ -27,6 +27,8 @@ namespace mod_assign\resolution;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 abstract class method {
+    use modifiable;
+
     /** @var array[] Completed mark records keyed by grade ID. */
     private array $markrecords = [];
 
@@ -56,7 +58,7 @@ abstract class method {
      * @return string
      */
     public static function get_component(): string {
-        return \core\component::get_component_from_classname(static::class);
+        return \core\component::get_component_from_classname(static::class) ?? self::get_subtype() . '_test';
     }
 
     /**
@@ -119,7 +121,7 @@ abstract class method {
      * @return bool
      */
     public static function display_rounding_options(): bool {
-        return false;
+        return true;
     }
 
     /**
@@ -129,6 +131,14 @@ abstract class method {
      * @return bool
      */
     public function can_resolve_grade(\stdClass $grade): bool {
+        // Selected calculation methods take precedence by default.
+        if ($this->is_current_resolution_manual($grade->id)) {
+            $calculation = $this->get_resolution_record($grade->id)?->get_calculation_method($this->assignment);
+            if (isset($calculation) && get_class($calculation) !== get_class($this)) {
+                return $calculation->can_resolve_grade($grade);
+            }
+        }
+
         return count($this->get_completed_mark_records($grade)) >= $this->assignment->expected_marker_count($grade->userid);
     }
 
@@ -139,6 +149,8 @@ abstract class method {
      */
     public function clear_stored_records(\stdClass $grade): void {
         unset($this->markrecords[$grade->id]);
+        unset($this->resolutionrecords[$grade->id]);
+        unset($this->resolutionrecordsloaded[$grade->id]);
     }
 
     /**
@@ -233,6 +245,19 @@ abstract class method {
     }
 
     /**
+     * Get the calculation method effective for this grade after applying any calculation overrides.
+     *
+     * @param \stdClass $grade Grade record for this attempt.
+     * @return calculation_method|null
+     */
+    public function get_effective_calculation_method(\stdClass $grade): ?calculation_method {
+        if ($this->is_current_resolution_manual($grade->id)) {
+            return $this->get_resolution_record($grade->id)?->get_calculation_method($this->assignment);
+        }
+        return $this->get_calculation_method($grade);
+    }
+
+    /**
      * Get the calculation currently determined by this resolution method.
      *
      * @param \stdClass $grade Grade record for this attempt.
@@ -250,8 +275,12 @@ abstract class method {
     final public function resolve_grade(\stdClass $grade, bool $clearstale): bool {
         global $DB;
 
+        // Resolution methods should have full control over readiness so that they can show partial calculations.
         $ready = $this->can_resolve_grade($grade);
-        if ($ready && $this instanceof agreement_method && $this->apply_actions($grade)) {
+        if (
+            $ready && $this instanceof agreement_method &&
+            !$this->is_current_resolution_manual($grade->id) && $this->apply_actions($grade)
+        ) {
             // The action has changed the resolution conditions, need to check resolution again.
             $ready = $this->can_resolve_grade($grade);
         }
@@ -264,7 +293,8 @@ abstract class method {
             return false;
         }
 
-        $method = $this->get_calculation_method($grade);
+        // Update using the effective calculation method.
+        $method = $this->get_effective_calculation_method($grade);
         if (!isset($method) || !$method->is_automatic()) {
             return false;
         }
@@ -284,6 +314,9 @@ abstract class method {
                 $method->get_basename(),
             );
             if ($updated) {
+                if (!$this->is_current_resolution_manual($grade->id)) {
+                    $this->update_resolution_record($grade->id, $this->get_basename(), $method);
+                }
                 $this->set_marker_flags($grade, $considered, $calculation->contributing);
                 if ($this instanceof agreement_method) {
                     $this->after_resolution_saved($grade, $calculation->value);

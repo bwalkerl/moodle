@@ -16,6 +16,8 @@
 
 namespace assignresolution_manual;
 
+use assignresolution_average\method as average;
+
 defined('MOODLE_INTERNAL') || die();
 
 global $CFG;
@@ -39,5 +41,32 @@ final class method_test extends \mod_assign\resolution\method_testcase {
         $resolution = $this->setup_resolution_requirements([40, 80], ['multimarkmethod' => method::get_basename()]);
         $this->assertNull($resolution->get_calculation_method($this->grade));
         $this->assertFalse($resolution->resolve_grade($this->grade, false));
+    }
+
+    /**
+     * Choose remains available after a calculation selection and clears its calculated grade when restored.
+     */
+    public function test_choose_clears_selected_calculation(): void {
+        $resolution = $this->setup_resolution_requirements([40, 80], ['multimarkmethod' => method::get_basename()]);
+        $this->assertEquals(ASSIGN_GRADE_NOT_SET, $this->get_current_grade()->grade);
+        $this->assertNull($resolution->get_resolution_record($this->grade->id));
+        $this->assertSame('', $resolution->get_current_select_key($this->grade));
+        $this->assertSame('', $resolution->get_current_resolution_label($this->grade));
+        $this->assertArrayHasKey('', $resolution->get_select_options($this->grade));
+        $this->assertArrayNotHasKey(method::get_basename(), $resolution->get_select_options($this->grade));
+
+        $this->assertTrue($resolution->save_select($this->grade, average::get_basename()));
+        $this->assertEquals(60.0, $this->get_current_grade()->grade);
+        $this->assertSame(average::get_basename(), $resolution->get_current_select_key($this->grade));
+        $this->assertSame(average::get_name(), $resolution->get_current_resolution_label($this->grade));
+        $this->assertArrayHasKey('', $resolution->get_select_options($this->grade));
+        $this->assertArrayNotHasKey(method::get_basename(), $resolution->get_select_options($this->grade));
+
+        $this->assertTrue($resolution->save_select($this->grade, ''));
+        $this->assertEquals(ASSIGN_GRADE_NOT_SET, $this->get_current_grade()->grade);
+        $this->assertSame('', $resolution->get_current_select_key($this->grade));
+        $this->assertSame('', $resolution->get_current_resolution_label($this->grade));
+        $this->assertArrayHasKey('', $resolution->get_select_options($this->grade));
+        $this->assertArrayNotHasKey(method::get_basename(), $resolution->get_select_options($this->grade));
     }
 }

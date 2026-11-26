@@ -173,6 +173,13 @@ class backup_assign_activity_structure_step extends backup_activity_structure_st
             ]
         );
 
+        $resolutions = new backup_nested_element('resolutions');
+        $resolution = new backup_nested_element(
+            'resolution',
+            ['id'],
+            ['gradeid', 'method', 'calculation', 'arguments', 'usermodified', 'timecreated', 'timemodified'],
+        );
+
         $pluginconfigs = new backup_nested_element('plugin_configs');
 
         $pluginconfig = new backup_nested_element('plugin_config', array('id'),
@@ -203,6 +210,8 @@ class backup_assign_activity_structure_step extends backup_activity_structure_st
         $submissions->add_child($submission);
         $assign->add_child($grades);
         $grades->add_child($grade);
+        $grade->add_child($resolutions);
+        $resolutions->add_child($resolution);
         $assign->add_child($marks);
         $marks->add_child($mark);
         $assign->add_child($pluginconfigs);
@@ -245,6 +254,7 @@ class backup_assign_activity_structure_step extends backup_activity_structure_st
 
             $grade->set_source_table('assign_grades',
                                      array('assignment' => backup::VAR_PARENTID));
+            $resolution->set_source_table('assign_resolution', ['gradeid' => backup::VAR_PARENTID]);
 
             // Support 3 types of subplugins.
             $this->add_subplugin_structure('assignsubmission', $submission, true);
@@ -269,6 +279,7 @@ class backup_assign_activity_structure_step extends backup_activity_structure_st
         $submission->annotate_ids('group', 'groupid');
         $grade->annotate_ids('user', 'userid');
         $grade->annotate_ids('user', 'grader');
+        $resolution->annotate_ids('user', 'usermodified');
         $assign->annotate_ids('grouping', 'teamsubmissiongroupingid');
         $override->annotate_ids('user', 'userid');
         $override->annotate_ids('group', 'groupid');

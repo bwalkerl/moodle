@@ -81,4 +81,14 @@ abstract class calculation_method extends method {
     final public static function display_rounding_options(): bool {
         return static::supports_rounding() || parent::display_rounding_options();
     }
+
+    /**
+     * Whether this method supports being selected as a manual resolution option for individual grades.
+     *
+     * @param \context $context Assignment context.
+     * @return bool
+     */
+    public static function supports_manual_selection(\context $context): bool {
+        return static::is_visible() && has_capability('mod/assign:manageresolutionmethod', $context);
+    }
 }

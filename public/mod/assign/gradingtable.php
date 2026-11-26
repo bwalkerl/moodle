@@ -152,6 +152,10 @@ class assign_grading_table extends table_sql implements renderable {
         $fields .= 'g.grade as grade, ';
         $fields .= 'g.timemodified as timemarked, ';
         $fields .= 'g.timecreated as firstmarked, ';
+        $fields .= 'r.id as resolutionid, ';
+        $fields .= 'r.method as resolutionmethod, ';
+        $fields .= 'r.calculation as resolutioncalculation, ';
+        $fields .= 'r.arguments as resolutionarguments, ';
         $fields .= 'uf.mailed as mailed, ';
         $fields .= 'uf.locked as locked, ';
         $fields .= 'uf.extensionduedate as extensionduedate, ';
@@ -168,6 +172,7 @@ class assign_grading_table extends table_sql implements renderable {
                             ON g.assignment = :assignmentid2
                            AND u.id = g.userid
                            AND (g.attemptnumber = s.attemptnumber OR s.attemptnumber IS NULL) ';
+        $from .= ' LEFT JOIN {assign_resolution} r ON r.gradeid = g.id ';
         $from .= $userfieldjoins;
         // Add Extra fields parameters.
         $params += $userfieldparams;
@@ -1101,15 +1106,36 @@ class assign_grading_table extends table_sql implements renderable {
         $gradingdisabled = $this->assignment->grading_disabled($row->id, true, $this->gradinginfo);
         $gradinglocked = $this->assignment->workflow_state_locked($row->workflowstate);
         $gradingrestricted = $this->assignment->grading_restricted($row->gradeid, $row->userid);
-        $editable = (
+        $gradingenabled = (
             $this->quickgrading &&
             !$gradingdisabled &&
             !$gradinglocked &&
             !$gradingrestricted
         );
+        $resolutionmethod = null;
+        if ($this->assignment->is_using_multiple_marking()) {
+            $resolutiongrade = (object) [
+                'id' => $row->gradeid ?: 0,
+                'userid' => $row->userid,
+                'attemptnumber' => $row->attemptnumber,
+                'grade' => $row->grade,
+            ];
+            $resolutionmethod = $this->assignment->get_resolution_method();
+            if ($row->gradeid) {
+                $resolutionrow = $row->resolutionid ? (object) [
+                    'id' => $row->resolutionid,
+                    'gradeid' => $row->gradeid,
+                    'method' => $row->resolutionmethod,
+                    'calculation' => $row->resolutioncalculation,
+                    'arguments' => $row->resolutionarguments,
+                ] : null;
+                $resolutionmethod->set_resolution_record($resolutiongrade->id, $resolutionrow);
+            }
+        }
+        $manualgrade = !$resolutionmethod || $resolutionmethod->can_grade_manually();
         $displaygrade = $this->display_grade(
             $row->grade,
-            $editable,
+            $gradingenabled && $manualgrade,
             $row->userid,
             $row->timemarked,
         );
@@ -1131,8 +1157,25 @@ class assign_grading_table extends table_sql implements renderable {
             }
             $url = new moodle_url('/mod/assign/view.php', $urlparams);
 
-            // The container with the grade information.
-            $gradecontainer = $this->output->container($displaygrade, 'w-100');
+            $gradecontent = html_writer::div($displaygrade, 'resolution-grade-value');
+            if ($row->gradeid && $resolutionmethod) {
+                $options = [];
+                if ($gradingenabled && $resolutionmethod->can_select($resolutiongrade, true, $gradingenabled)) {
+                    $options = $resolutionmethod->get_select_options($resolutiongrade);
+                }
+                if (count($options) > 1) {
+                    $gradecontent .= html_writer::select(
+                        $options,
+                        'quickgrade_' . $row->userid . '_resolution',
+                        $resolutionmethod->get_current_select_key($resolutiongrade),
+                        false,
+                        ['class' => 'resolution-select'],
+                    );
+                } else if ($label = $resolutionmethod->get_current_resolution_label($resolutiongrade)) {
+                    $gradecontent .= html_writer::div($label, 'badge bg-info d-block resolution-name');
+                }
+            }
+            $gradecontainer = $this->output->container($gradecontent, 'w-100 d-flex flex-column align-items-start');
 
             $menu = new action_menu();
             $menu->set_owner_selector('.gradingtable-actionmenu');

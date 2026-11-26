@@ -319,5 +319,25 @@ function xmldb_assign_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026100502, 'assign');
     }
 
+    if ($oldversion < 2026100503) {
+        $table = new xmldb_table('assign_resolution');
+        if (!$dbman->table_exists($table)) {
+            $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+            $table->add_field('gradeid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('method', XMLDB_TYPE_CHAR, '10', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('calculation', XMLDB_TYPE_CHAR, '10', null, null, null, null);
+            $table->add_field('arguments', XMLDB_TYPE_TEXT, null, null, null, null, null);
+            $table->add_field('usermodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $table->add_field('timemodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+            $table->add_key('gradeid', XMLDB_KEY_FOREIGN_UNIQUE, ['gradeid'], 'assign_grades', ['id']);
+            $table->add_key('usermodified', XMLDB_KEY_FOREIGN, ['usermodified'], 'user', ['id']);
+            $dbman->create_table($table);
+        }
+
+        upgrade_mod_savepoint(true, 2026100503, 'assign');
+    }
+
     return true;
 }

@@ -52,6 +52,13 @@ class method extends \mod_assign\resolution\multi_instance_calculation_method {
     }
 
     /**
+     * {@inheritdoc}
+     */
+    public static function supports_manual_selection(\context $context): bool {
+        return static::is_visible() && has_capability('mod/assign:manageresolutionmarker', $context);
+    }
+
+    /**
      * Get the selected marker position, resolving a marker-ID selection if needed.
      *
      * @param \stdClass $grade Grade record for this attempt.

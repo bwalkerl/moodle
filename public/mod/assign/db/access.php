@@ -175,6 +175,33 @@ $capabilities = array(
         ],
     ],
 
+    'mod/assign:editresolvedgrades' => [
+        'captype' => 'write',
+        'contextlevel' => CONTEXT_MODULE,
+    ],
+
+    'mod/assign:manageresolutionmethod' => [
+        'captype' => 'write',
+        'contextlevel' => CONTEXT_MODULE,
+        'archetypes' => [
+            'teacher' => CAP_ALLOW,
+            'editingteacher' => CAP_ALLOW,
+            'manager' => CAP_ALLOW,
+        ],
+        'clonepermissionsfrom' => 'mod/assign:grade',
+    ],
+
+    'mod/assign:manageresolutionmarker' => [
+        'captype' => 'write',
+        'contextlevel' => CONTEXT_MODULE,
+        'archetypes' => [
+            'teacher' => CAP_ALLOW,
+            'editingteacher' => CAP_ALLOW,
+            'manager' => CAP_ALLOW,
+        ],
+        'clonepermissionsfrom' => 'mod/assign:grade',
+    ],
+
     'mod/assign:viewgrades' => array(
         'captype' => 'read',
         'contextlevel' => CONTEXT_MODULE,

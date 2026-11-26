@@ -116,4 +116,28 @@ final class method_test extends \advanced_testcase {
         $this->assertFalse($method->resolve_grade($this->grade, true));
         $this->assertNull($this->get_current_grade()->grade);
     }
+
+    /**
+     * Tests that resolve grade uses the correct can resolve grade method to check readiness.
+     */
+    public function test_resolve_grade_readiness(): void {
+        $method = $this->setup_calculation_requirements(\assignresolution_average\method::class, [40]);
+        $arguments = ['marker' => $this->get_marker_ids()[0]];
+        $markermethod = new \assignresolution_marker\method($this->assignment, $arguments);
+
+        $this->assertTrue($markermethod->can_resolve_grade($this->grade));
+        $this->assertFalse($method->can_resolve_grade($this->grade));
+        $this->assertFalse($method->resolve_grade($this->grade, false));
+        $this->assertEquals(ASSIGN_GRADE_NOT_SET, $this->get_current_grade()->grade);
+
+        // When a calculation method is manually selected that should be preferred by default.
+        $method->save_select($this->grade, $markermethod->get_instance_key($arguments));
+        $this->assertTrue($method->resolve_grade($this->grade, false));
+        $this->assertEquals(40, $this->get_current_grade()->grade);
+
+        // Manual modifications should use the default resolution method can resolve grade..
+        $this->grade->grade = 55;
+        $method->save_manual_grade($this->grade);
+        $this->assertFalse($method->can_resolve_grade($this->grade));
+    }
 }

@@ -123,6 +123,15 @@ class provider implements
             'optional' => 'privacy:metadata:markeroptional',
             'enabled' => 'privacy:metadata:markerenabled',
         ];
+        $assignresolution = [
+            'gradeid' => 'privacy:metadata:grade',
+            'resolution' => 'privacy:metadata:resolutionmethod',
+            'calculation' => 'privacy:metadata:calculation',
+            'arguments' => 'privacy:metadata:resolutionarguments',
+            'usermodified' => 'privacy:metadata:userid',
+            'timecreated' => 'privacy:metadata:timecreated',
+            'timemodified' => 'privacy:metadata:timemodified',
+        ];
         $collection->add_database_table('assign_grades', $assigngrades, 'privacy:metadata:assigngrades');
         $collection->add_database_table('assign_overrides', $assignoverrides, 'privacy:metadata:assignoverrides');
         $collection->add_database_table('assign_submission', $assignsubmission, 'privacy:metadata:assignsubmissiondetail');
@@ -130,6 +139,7 @@ class provider implements
         $collection->add_database_table('assign_user_mapping', $assignusermapping, 'privacy:metadata:assignusermapping');
         $collection->add_database_table('assign_mark', $assignmark, 'privacy:metadata:assignmark');
         $collection->add_database_table('assign_allocated_marker', $assignallocatedusers, 'privacy:metadata:assignallocatedmarker');
+        $collection->add_database_table('assign_resolution', $assignresolution, 'privacy:metadata:assignresolution');
         $collection->add_user_preference('assign_perpage', 'privacy:metadata:assignperpage');
         $collection->add_user_preference('assign_filter', 'privacy:metadata:assignfilter');
         $collection->add_user_preference('assign_markerfilter', 'privacy:metadata:assignmarkerfilter');
@@ -152,14 +162,17 @@ class provider implements
      * @return contextlist an object with the contexts related to a userid.
      */
     public static function get_contexts_for_userid(int $userid): contextlist {
-        $params = ['modulename' => 'assign',
-                   'contextlevel' => CONTEXT_MODULE,
-                   'userid' => $userid,
-                   'graderid' => $userid,
-                   'aouserid' => $userid,
-                   'asnuserid' => $userid,
-                   'aufuserid' => $userid,
-                   'aumuserid' => $userid];
+        $params = [
+            'modulename' => 'assign',
+            'contextlevel' => CONTEXT_MODULE,
+            'userid' => $userid,
+            'graderid' => $userid,
+            'aouserid' => $userid,
+            'asnuserid' => $userid,
+            'aufuserid' => $userid,
+            'aumuserid' => $userid,
+            'aruserid' => $userid,
+        ];
 
         $sql = "SELECT ctx.id
                   FROM {course_modules} cm
@@ -240,6 +253,17 @@ class provider implements
                   JOIN {context} ctx ON cm.id = ctx.instanceid AND ctx.contextlevel = :contextlevel
                   JOIN {assign_allocated_marker} am ON am.assignment = a.id
                  WHERE am.marker = :graderid OR am.student = :userid";
+        $contextlist->add_from_sql($sql, $params);
+
+        // Contexts where the given user selected a grade calculation.
+        $sql = "SELECT ctx.id
+                  FROM {course_modules} cm
+                  JOIN {modules} m ON cm.module = m.id AND m.name = :modulename
+                  JOIN {assign} a ON cm.instance = a.id
+                  JOIN {context} ctx ON cm.id = ctx.instanceid AND ctx.contextlevel = :contextlevel
+                  JOIN {assign_grades} ag ON a.id = ag.assignment
+                  JOIN {assign_resolution} ar ON ar.gradeid = ag.id
+                 WHERE ar.usermodified = :aruserid";
         $contextlist->add_from_sql($sql, $params);
 
         manager::plugintype_class_callback('assignfeedback', self::ASSIGNFEEDBACK_INTERFACE,
@@ -337,6 +361,17 @@ class provider implements
         $userlist->add_from_sql('student', $sql, $params);
         $userlist->add_from_sql('marker', $sql, $params);
 
+        // Users who have selected a calculation method for a grade.
+        $sql = "SELECT ar.usermodified
+                  FROM {context} ctx
+                  JOIN {course_modules} cm ON cm.id = ctx.instanceid
+                  JOIN {modules} m ON m.id = cm.module AND m.name = :modulename
+                  JOIN {assign} a ON a.id = cm.instance
+                  JOIN {assign_grades} g ON a.id = g.assignment
+                  JOIN {assign_resolution} ar ON ar.gradeid = g.id
+                 WHERE ctx.id = :contextid AND ctx.contextlevel = :contextlevel";
+        $userlist->add_from_sql('usermodified', $sql, $params);
+
         manager::plugintype_class_callback('assignsubmission', self::ASSIGNSUBMISSION_USER_INTERFACE,
                 'get_userids_from_context', [$userlist]);
         manager::plugintype_class_callback('assignfeedback', self::ASSIGNFEEDBACK_USER_INTERFACE,
@@ -375,6 +410,7 @@ class provider implements
             static::export_submission($assign, $user, $context, []);
             static::export_marks($assign, $user, $context);
             static::export_allocations($assign, $user, $context);
+            static::export_resolutions($assign, $user, $context);
             // Meta data.
             self::store_assign_user_flags($context, $assign, $user->id);
             if ($assign->is_blind_marking()) {
@@ -408,6 +444,7 @@ class provider implements
                 $requestdata = new assign_plugin_request_data($context, $assign);
                 manager::plugintype_class_callback('assignfeedback', self::ASSIGNFEEDBACK_INTERFACE,
                     'delete_feedback_for_context', [$requestdata]);
+                static::delete_resolutions_for_users($assign);
                 $DB->delete_records('assign_grades', ['assignment' => $assign->get_instance()->id]);
 
                 // Delete advanced grading information.
@@ -471,6 +508,7 @@ class provider implements
             $DB->delete_records('assign_user_mapping', ['assignment' => $assignid, 'userid' => $user->id]);
             static::delete_allocated_markers_for_users($assign, [$user->id]);
             static::delete_marks_for_users($assign, [$user->id]);
+            static::delete_resolutions_for_users($assign, [$user->id]);
             $DB->delete_records('assign_grades', ['assignment' => $assignid, 'userid' => $user->id]);
             $DB->delete_records('assign_submission', ['assignment' => $assignid, 'userid' => $user->id]);
         }
@@ -519,6 +557,7 @@ class provider implements
         $DB->delete_records_select('assign_user_mapping', "assignment = :assignment AND userid $sql", $params);
         static::delete_allocated_markers_for_users($assign, $userids);
         static::delete_marks_for_users($assign, $userids);
+        static::delete_resolutions_for_users($assign, $userids);
         $DB->delete_records_select('assign_grades', "assignment = :assignment AND userid $sql", $params);
         $DB->delete_records_select('assign_submission', "assignment = :assignment AND userid $sql", $params);
     }
@@ -577,6 +616,12 @@ class provider implements
                  WHERE grader = :grader AND assignment = :assignid";
 
         $useridlist = new useridlist($userid, $assign->get_instance()->id);
+        $useridlist->add_from_sql($sql, $params);
+
+        $sql = "SELECT DISTINCT g.userid AS id
+                  FROM {assign_grades} g
+                  JOIN {assign_resolution} ar ON ar.gradeid = g.id
+                 WHERE ar.usermodified = :grader AND g.assignment = :assignid";
         $useridlist->add_from_sql($sql, $params);
 
         // Call sub-plugins to see if they have information not already collected.
@@ -813,6 +858,52 @@ class provider implements
     }
 
     /**
+     * Delete assignment resolution data associated with the given users.
+     *
+     * @param \assign $assign The assignment object.
+     * @param array $userids If empty, remove all resolutions for the assignment.
+     */
+    protected static function delete_resolutions_for_users(\assign $assign, array $userids = []): void {
+        global $DB;
+
+        $assignment = $assign->get_instance()->id;
+        if ($userids) {
+            [$insql, $inparams] = $DB->get_in_or_equal($userids);
+
+            // Remove resolution records belonging to the selected students' grades.
+            $DB->delete_records_subquery(
+                'assign_resolution',
+                'gradeid',
+                'id',
+                "
+                    SELECT id
+                      FROM {assign_grades}
+                     WHERE assignment = ?
+                       AND userid {$insql}
+                ",
+                array_merge([$assignment], $inparams),
+            );
+
+            // Keep other students resolutions, but remove the selected users as modifiers.
+            $DB->execute(
+                "UPDATE {assign_resolution}
+                    SET usermodified = 0
+                  WHERE usermodified {$insql}
+                    AND gradeid IN (SELECT id FROM {assign_grades} WHERE assignment = ?)",
+                array_merge($inparams, [$assignment]),
+            );
+        } else {
+            $DB->delete_records_subquery(
+                'assign_resolution',
+                'gradeid',
+                'id',
+                'SELECT id FROM {assign_grades} WHERE assignment = ?',
+                [$assignment],
+            );
+        }
+    }
+
+    /**
      * Export the user's marks for the given assignment.
      *
      * @param \assign $assign The assignment object
@@ -879,5 +970,40 @@ class provider implements
         }
 
         writer::with_context($context)->export_data([get_string('markerallocations', 'mod_assign')], (object) ['data' => $data]);
+    }
+
+    /**
+     * Export the user's resolution records for the given assignment.
+     *
+     * @param \assign $assign The assignment object.
+     * @param \stdClass $user The user object.
+     * @param \context $context The context.
+     */
+    protected static function export_resolutions(\assign $assign, \stdClass $user, \context $context): void {
+        global $DB;
+
+        $records = $DB->get_records_sql(
+            "
+                SELECT ar.*
+                  FROM {assign_resolution} ar
+             LEFT JOIN {assign_grades} ag ON ag.id = ar.gradeid
+                 WHERE ag.assignment = :assignment
+                   AND (ag.userid = :uid1 OR ar.usermodified = :uid2)
+            ",
+            [
+                'assignment' => $assign->get_instance()->id,
+                'uid1' => $user->id,
+                'uid2' => $user->id,
+            ],
+        );
+
+        $data = [];
+        foreach ($records as $row) {
+            $row = (array) $row;
+            unset($row['id']);
+            $data[] = $row;
+        }
+
+        writer::with_context($context)->export_data([get_string('resolutions', 'mod_assign')], (object) ['data' => $data]);
     }
 }

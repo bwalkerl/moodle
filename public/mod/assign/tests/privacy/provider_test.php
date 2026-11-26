@@ -31,6 +31,31 @@ use mod_assign\tests\provider_testcase;
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_assign\privacy\provider::class)]
 final class provider_test extends provider_testcase {
     /**
+     * Select a resolution for the student's latest grade.
+     *
+     * @param \assign $assign Assignment object.
+     * @param \stdClass $grade Grade record.
+     */
+    private function select_resolution(\assign $assign, \stdClass $grade): void {
+        global $DB;
+
+        // Add capability to select grades that aren't fully finished marking.
+        $roleid = $DB->get_field('role', 'id', ['shortname' => 'editingteacher']);
+        assign_capability('mod/assign:managerestrictedgrades', CAP_ALLOW, $roleid, $assign->get_context()->id);
+
+        // Save select is only available when multiple markers are used, force this for these tests.
+        $instance = $assign->get_instance();
+        $markercount = $instance->markercount;
+        $instance->markercount = max(2, $markercount);
+        try {
+            $key = \assignresolution_marker\method::get_instance_key(['marker' => $grade->grader]);
+            $this->assertTrue($assign->get_resolution_method()->save_select($grade, $key));
+        } finally {
+            $instance->markercount = $markercount;
+        }
+    }
+
+    /**
      * Test that getting the contexts for a user works.
      */
     public function test_get_contexts_for_userid(): void {
@@ -240,6 +265,7 @@ final class provider_test extends provider_testcase {
         $gradeobject = $assign->get_user_grade($user->id, true);
         $gradeobject->grader = $teacher->id;
         $assign->update_mark($gradeobject, 99.9);
+        $this->select_resolution($assign, $gradeobject);
 
         $grade1 = '67.00';
         $teachercommenttext = 'Please try again.';
@@ -303,6 +329,7 @@ final class provider_test extends provider_testcase {
         $this->assertEquals($user->id, $writer->get_data(['Marker allocations'])->data[0]['student']);
         $this->assertEquals($teacher->id, $writer->get_data(['Marks'])->data[0]['marker']);
         $this->assertEquals(99.9, $writer->get_data(['Marks'])->data[0]['mark']);
+        $this->assertEquals($teacher->id, $writer->get_data(['Resolutions'])->data[0]['usermodified']);
         $this->assertEquals(
             format_text($overridedata->reason, $overridedata->reasonformat, ['context' => $context]),
             $overrideexport->reason
@@ -350,6 +377,7 @@ final class provider_test extends provider_testcase {
         $gradeobject = $assign->get_user_grade($user1->id, true);
         $gradeobject->grader = $teacher->id;
         $assign->update_mark($gradeobject, 11.1);
+        $this->select_resolution($assign, $gradeobject);
 
         $grade1 = '54.00';
         $teachercommenttext = 'Comment on user 1 attempt 1.';
@@ -443,6 +471,7 @@ final class provider_test extends provider_testcase {
         // And check for marks they have given.
         $this->assertEquals($teacher->id, $writer->get_data(['Marks'])->data[0]['marker']);
         $this->assertEquals($teacher->id, $writer->get_data(['Marks'])->data[1]['marker']);
+        $this->assertEquals($teacher->id, $writer->get_data(['Resolutions'])->data[0]['usermodified']);
     }
 
     /**
@@ -542,6 +571,7 @@ final class provider_test extends provider_testcase {
         $gradeobject = $assign->get_user_grade($user2->id, true);
         $gradeobject->grader = $teacher->id;
         $assign->update_mark($gradeobject, 88.8);
+        $this->select_resolution($assign, $gradeobject);
 
         // Delete all user data for this assignment.
         provider::delete_data_for_all_users_in_context($context);
@@ -558,6 +588,8 @@ final class provider_test extends provider_testcase {
         $records = $DB->get_records('assign_mark');
         $this->assertEmpty($records);
         $records = $DB->get_records('assign_allocated_marker');
+        $this->assertEmpty($records);
+        $records = $DB->get_records('assign_resolution');
         $this->assertEmpty($records);
 
         // Check that overrides and the calendar events are deleted.
@@ -663,9 +695,11 @@ final class provider_test extends provider_testcase {
         $gradeobject = $assign->get_user_grade($user1->id, true);
         $gradeobject->grader = $teacher->id;
         $assign->update_mark($gradeobject, 11.1);
+        $this->select_resolution($assign, $gradeobject);
         $gradeobject = $assign->get_user_grade($user2->id, true);
         $gradeobject->grader = $teacher->id;
         $assign->update_mark($gradeobject, 88.8);
+        $this->select_resolution($assign, $gradeobject);
 
         // Delete user 2's data.
         $approvedlist = new approved_contextlist($user2, 'mod_assign', [$context->id, $coursecontext->id]);
@@ -710,6 +744,8 @@ final class provider_test extends provider_testcase {
         $records = $DB->get_records('assign_allocated_marker');
         $this->assertCount(1, $records);
         $records = $DB->get_records('assign_mark');
+        $this->assertCount(1, $records);
+        $records = $DB->get_records('assign_resolution');
         $this->assertCount(1, $records);
     }
 
@@ -828,12 +864,15 @@ final class provider_test extends provider_testcase {
         $gradeobject = $assign1->get_user_grade($user3->id, true);
         $gradeobject->grader = $user5->id;
         $assign1->update_mark($gradeobject, 10);
+        $this->select_resolution($assign1, $gradeobject);
         $gradeobject = $assign1->get_user_grade($user4->id, true);
         $gradeobject->grader = $user5->id;
         $assign1->update_mark($gradeobject, 100);
+        $this->select_resolution($assign1, $gradeobject);
         $gradeobject = $assign2->get_user_grade($user6->id, true);
         $gradeobject->grader = $user5->id;
         $assign2->update_mark($gradeobject, 59);
+        $this->select_resolution($assign2, $gradeobject);
 
         // Check data is in place.
         $data = $DB->get_records('assign_submission');
@@ -863,6 +902,9 @@ final class provider_test extends provider_testcase {
         $data = $DB->get_records('assign_mark');
         $this->assertCount(3, $data);
 
+        $data = $DB->get_records('assign_resolution');
+        $this->assertCount(3, $data);
+
         $userlist = new \core_privacy\local\request\approved_userlist($context, 'assign', [$user1->id, $user2->id]);
         provider::delete_data_for_users($userlist);
 
@@ -884,6 +926,9 @@ final class provider_test extends provider_testcase {
         $data = $DB->get_records('assign_mark');
         $this->assertCount(3, $data);
 
+        $data = $DB->get_records('assign_resolution');
+        $this->assertCount(3, $data);
+
         $userlist = new \core_privacy\local\request\approved_userlist($context, 'assign', [$user3->id, $user5->id]);
         provider::delete_data_for_users($userlist);
 
@@ -902,5 +947,8 @@ final class provider_test extends provider_testcase {
         // Should be 1 left, for assign2.
         $data = $DB->get_records('assign_mark');
         $this->assertCount(1, $data);
+        $data = $DB->get_records('assign_resolution');
+        $this->assertCount(2, $data);
+        $this->assertEqualsCanonicalizing([0, $user5->id], array_column($data, 'usermodified'));
     }
 }

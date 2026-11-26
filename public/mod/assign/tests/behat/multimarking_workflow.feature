@@ -122,6 +122,13 @@ Feature: Complete multi-marking workflow
       | Student Two   | 11          | 22          | Marking completed | 17    |
       | Student Three |             |             | Not marked        |       |
       | Student Four  |             |             | Not marked        |       |
+    # The calculation method can be changed for an individual grade.
+    And I go to "Student One" "Assignment 1" activity advanced grading page
+    And "Grade resolution" "field" should exist
+    And I set the field "Grade resolution" to "Maximum mark"
+    And I press "Save changes"
+    And I am on the "A1" "assign activity" page
+    And I should see "Maximum mark" in the "Student One" "table_row"
     # Then we check the calculated final grade and release them to the students.
     And I am on the "A1" "assign activity" page logged in as teacher1
     And I navigate to "Submissions" in current page administration
@@ -133,7 +140,7 @@ Feature: Complete multi-marking workflow
     And I press "Save changes"
     And the following should exist in the "submissions" table:
       | First name    | Marker 1    | Marker 2    | Status     | Final grade |
-      | Student One   | 99          | 88          | Released   | 94          |
+      | Student One   | 99          | 88          | Released   | 99          |
       | Student Two   | 11          | 22          | Released   | 17          |
       | Student Three |             |             | Not marked |             |
       | Student Four  |             |             | Not marked |             |
@@ -151,7 +158,7 @@ Feature: Complete multi-marking workflow
     And I press "Save changes"
     And the following should exist in the "submissions" table:
       | First name    | Marker 1    | Marker 2    | Status     | Final grade |
-      | Student One   | 99          | 88          | Released   | 94          |
+      | Student One   | 99          | 88          | Released   | 99          |
       | Student Two   | 11          | 22          | Released   | 17          |
       | Student Three |             |             | Released   |             |
       | Student Four  |             |             | Released   |             |
@@ -309,6 +316,7 @@ Feature: Complete multi-marking workflow
       | Student One | 50       | 100      | 75    |
     And "User grade" "field" should not exist in the "Student One" "table_row"
     # Grading panel should display both rubrics and be read only.
+    And I change window size to "large"
     And I go to "Student One" "Assignment 1" activity advanced grading page
     And I should see "2" occurrences of "Criterion 1" in the "[data-region='grade-panel']" "css_element"
     And ".gradingform_rubric input[type=radio]" "css_element" should not exist

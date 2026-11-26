@@ -316,6 +316,28 @@ define([
     };
 
     /**
+     * Control the enabled status for the grade field when using manual resolutions.
+     *
+     * @private
+     * @method _updateGradeFieldForResolution
+     */
+    GradingPanel.prototype._updateGradeFieldForResolution = function() {
+        var resolution = this._region.find('[name="resolutionmethod"]');
+        var grade = this._region.find('[name="grade"]');
+        if (!resolution.length || !grade.length) {
+            return;
+        }
+        if (typeof grade.data('resolution-original-value') === 'undefined') {
+            grade.data('resolution-original-value', grade.val());
+        }
+        var manual = resolution.val() === resolution.data('manual-resolution');
+        if (!manual) {
+            grade.val(grade.data('resolution-original-value'));
+        }
+        grade.prop('disabled', !manual);
+    };
+
+    /**
      * Get the user context - re-render the template in the page.
      *
      * @private
@@ -368,6 +390,7 @@ define([
 
                         this._niceReplaceNodeContents(this._region, html, js)
                         .done(function() {
+                            this._updateGradeFieldForResolution();
                             checker.saveFormState('[data-region="grade-panel"] .gradeform');
                             OptionalMarker.saveEnabledState();
                             $(document).on('editor-content-restored', function() {
@@ -461,6 +484,7 @@ define([
         region.on('submit', 'form', function(e) {
             e.preventDefault();
         });
+        region.on('change', '[name="resolutionmethod"]', this._updateGradeFieldForResolution.bind(this));
 
         docElement.on('next-user', this._getNextUser.bind(this));
         docElement.on('user-changed', this._refreshGradingPanel.bind(this));

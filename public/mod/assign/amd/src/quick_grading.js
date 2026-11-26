@@ -33,12 +33,26 @@ const Selectors = {
     notifyStudentsCheckbox: 'input[type="checkbox"][name="sendstudentnotifications"]',
     notifyStudentsHidden: 'input[type="hidden"][name="sendstudentnotifications"]',
     saveButton: 'button[type="submit"]',
+    resolutionSelect: 'select.resolution-select',
+    quickGradeField: '.quickgrade[id^="quickgrade_"]',
 };
 
 /**
  * Initialize module.
  */
 export const init = () => {
+    const updateGradeField = select => {
+        const field = select.closest('td.grade')?.querySelector(Selectors.quickGradeField);
+        if (!field) {
+            return;
+        }
+        const manual = select.value === select.dataset.manualResolution;
+        field.disabled = !manual;
+        if (!manual) {
+            field.value = field.dataset.initialValue ?? '';
+        }
+    };
+
     const quickGradingSaveRegion = document.querySelector(Selectors.quickGradingSaveRegion);
     if (quickGradingSaveRegion) {
         const quickGradingSaveButton = quickGradingSaveRegion.querySelector(Selectors.saveButton);
@@ -61,6 +75,10 @@ export const init = () => {
     const quickGradingTable = document.querySelector(Selectors.quickGradingTable);
     if (quickGradingTable) {
         quickGradingTable.addEventListener('change', e => {
+            if (e.target.matches(Selectors.resolutionSelect)) {
+                updateGradeField(e.target);
+                return;
+            }
             const markerCheckbox = e.target;
             if (!markerCheckbox.matches(Selectors.markerEnabledCheckbox)) {
                 return;

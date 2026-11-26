@@ -27,6 +27,8 @@ namespace mod_assign\resolution;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 abstract class method {
+    use modifiable;
+
     /** @var calculation_method[] Calculation method instances keyed by plugin basename. */
     private array $calculationmethods = [];
 
@@ -59,7 +61,7 @@ abstract class method {
      * @return string
      */
     public static function get_component(): string {
-        return \core\component::get_component_from_classname(static::class);
+        return \core\component::get_component_from_classname(static::class) ?? self::get_subtype() . '_test';
     }
 
     /**
@@ -129,7 +131,7 @@ abstract class method {
      * @return bool
      */
     public static function display_rounding_options(): bool {
-        return false;
+        return true;
     }
 
     /**
@@ -139,6 +141,13 @@ abstract class method {
      * @return bool
      */
     public function can_resolve_grade(\stdClass $grade): bool {
+        // Selected calculation methods take precedence.
+        if ($this->has_manual_resolution($grade->id)) {
+            $calculation = $this->get_current_calculation_method($grade->id);
+            if (isset($calculation) && $calculation !== $this) {
+                return $calculation->can_resolve_grade($grade);
+            }
+        }
         return $this->has_required_marks($grade);
     }
 
@@ -178,6 +187,8 @@ abstract class method {
             return;
         }
         unset($this->markrecords[$gradeid]);
+        unset($this->resolutionrecords[$gradeid]);
+        unset($this->resolutionrecordsloaded[$gradeid]);
     }
 
     /**
@@ -339,7 +350,7 @@ abstract class method {
         $ready = $this->can_resolve_grade($grade);
 
         // Apply agreement method actions.
-        if ($ready && $this instanceof agreement_method) {
+        if ($ready && $this instanceof agreement_method && !$this->has_manual_resolution($grade->id)) {
             $this->set_applying_resolution_actions(true);
             try {
                 if ($this->apply_actions($grade)) {
@@ -359,8 +370,8 @@ abstract class method {
 
         if (!$ready) {
             // Clear stale agreed grade calculations.
-            if ($clearstale && isset($grade->grade) && $grade->grade != ASSIGN_GRADE_NOT_SET) {
-                return $this->assignment->clear_agreed_grade($grade);
+            if ($clearstale && $this->has_grade_value($grade)) {
+                return $this->clear_grade($grade, false);
             }
             return false;
         }
@@ -368,7 +379,10 @@ abstract class method {
         // Resolve current advanced grading instances.
         $this->assignment->resolve_advanced_grading_instances($grade);
 
-        $method = $this->determine_calculation_method($grade);
+        // Update using the actual calculation method.
+        $method = $this->has_manual_resolution($grade->id)
+            ? $this->get_current_calculation_method($grade->id)
+            : $this->determine_calculation_method($grade);
         if (!isset($method) || !$method->is_automatic()) {
             return false;
         }
@@ -384,6 +398,9 @@ abstract class method {
         $grade->grader = -1;
         $updated = $this->assignment->update_grade($grade);
         if ($updated) {
+            if (!$this->has_manual_resolution($grade->id)) {
+                $this->update_resolution_record($grade->id, $this::get_basename(), $method::get_basename());
+            }
             $this->set_marker_flags($grade->id, $considered, $calculation->contributing);
             if ($this instanceof agreement_method) {
                 $this->after_resolution_saved($grade, $calculation->value);
@@ -394,6 +411,28 @@ abstract class method {
                 $method::get_basename(),
                 $considered
             )->trigger();
+        }
+        $transaction->allow_commit();
+        return $updated;
+    }
+
+    /**
+     * Clears the agreed grade.
+     *
+     * @param \stdClass $grade Grade record for this attempt.
+     * @param bool $removerecord Whether to fully remove the resolution record and go back to the assign default.
+     * @return bool Whether the agreed grade was updated.
+     */
+    final public function clear_grade(\stdClass $grade, bool $removerecord): bool {
+        global $DB;
+
+        $grade->grade = ASSIGN_GRADE_NOT_SET;
+        $grade->grader = -1;
+        $transaction = $DB->start_delegated_transaction();
+        $updated = $this->assignment->update_grade($grade);
+        if ($updated) {
+            $this->clear_resolution_record($grade->id, $removerecord);
+            $this->set_marker_flags($grade->id, [], []);
         }
         $transaction->allow_commit();
         return $updated;

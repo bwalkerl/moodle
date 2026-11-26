@@ -3544,13 +3544,22 @@ class assign {
      * @return bool
      */
     protected function should_clear_stale_agreed_grade(stdClass $grade): bool {
-        // Automatic clearing should only be applied to automatic resolution methods.
-        $resolution = $this->get_resolution_method();
-        if (!$resolution->is_automatic()) {
+        if (!isset($grade->grade) || $grade->grade == ASSIGN_GRADE_NOT_SET) {
             return false;
         }
 
-        // We don't want to clear manual or legacy agreed grades that don't meet current requirements.
+        // Don't clear manual grade modifications.
+        $resolution = $this->get_resolution_method();
+        if ($resolution->has_manual_grade($grade)) {
+            return false;
+        }
+
+        // For older entires without resolution records, we can check if the default is automatic.
+        if (!$resolution->get_resolution_record($grade->id) && !$resolution->is_automatic()) {
+            return false;
+        }
+
+        // We don't want to clear legacy agreed grades that don't meet current requirements.
         return $resolution->can_resolve_grade($grade);
     }
 
@@ -3612,11 +3621,7 @@ class assign {
      * @return bool
      */
     public function clear_agreed_grade(stdClass $grade): bool {
-        $grade->grade = -1;
-        $grade->grader = -1;
-        $updated = $this->update_grade($grade);
-        $this->get_resolution_method()->set_marker_flags($grade, [], []);
-        return $updated;
+        return $this->get_resolution_method()->clear_grade($grade, true);
     }
 
     /**
@@ -7932,6 +7937,7 @@ class assign {
             if ($modified >= 0) {
                 $record->grade = unformat_float(optional_param('quickgrade_' . $record->userid, -1, PARAM_TEXT));
                 $record->workflowstate = optional_param('quickgrade_' . $record->userid.'_workflowstate', false, PARAM_ALPHA);
+                $record->resolution = optional_param('quickgrade_' . $record->userid . '_resolution', false, PARAM_TEXT);
 
                 // Users can only update their own marks in the quick grading table.
                 $record->mark = unformat_float(optional_param('quickmark_' . $record->userid . '_' . $USER->id, null, PARAM_TEXT));
@@ -8053,6 +8059,15 @@ class assign {
             $markerallocationenabled = $this->get_instance()->markingworkflow && $this->get_instance()->markingallocation;
             $modified->markerallocationchanged = $markerallocationenabled && !empty($modified->modifiedallocations);
 
+            $modified->resolutionchanged = false;
+            if ($this->is_using_multiple_marking() && $modified->resolution !== false) {
+                $resolutionmethod = $this->get_resolution_method();
+                $currentresolution = $grade
+                    ? $resolutionmethod->get_current_select_key($grade)
+                    : $resolutionmethod->get_default_select_key();
+                $modified->resolutionchanged = $currentresolution !== $modified->resolution;
+            }
+
             $modified->markchanged = false;
             $canmark = $markerallocationenabled && $markcolpresent && !$advancedgrading;
             if ($canmark && $this->is_user_allocated_marker($USER->id, $modified->userid)) {
@@ -8067,7 +8082,8 @@ class assign {
                 $modified->gradechanged ||
                 $modified->workflowstatechanged ||
                 $modified->markerallocationchanged ||
-                $modified->markchanged
+                $modified->markchanged ||
+                $modified->resolutionchanged
             ) {
                 // Grade changed.
                 if ($this->grading_disabled($modified->userid)) {
@@ -8100,7 +8116,8 @@ class assign {
             // The grade column may not have been present in the submitted form (e.g. it is read-only
             // once released), in which case the existing grade must be left untouched.
             $gradecolpresent = optional_param('quickgrade_' . $userid, false, PARAM_INT) !== false;
-            if ($gradecolpresent && !$advancedgrading && !$this->grading_locked($userid)) {
+            $manualgradeallowed = !$this->is_using_multiple_marking() || $this->get_resolution_method()->can_modify_directly();
+            if ($gradecolpresent && !$advancedgrading && !$this->grading_locked($userid) && $manualgradeallowed) {
                 $grade->grade = grade_floatval(unformat_float($modified->grade));
             }
             $grade->grader = $USER->id;
@@ -8131,7 +8148,15 @@ class assign {
             }
 
             if ($updategrade && !$gradingrestricted) {
-                $this->update_grade($grade);
+                if ($this->is_using_multiple_marking()) {
+                    $this->get_resolution_method()->save_manual_grade($grade);
+                } else {
+                    $this->update_grade($grade);
+                }
+            }
+
+            if ($modified->resolutionchanged) {
+                $this->get_resolution_method()->save_select($grade, $modified->resolution);
             }
 
             // Update mark from user.
@@ -9146,6 +9171,11 @@ class assign {
 
         $gradingdisabled = $this->grading_disabled($userid);
         $gradingrestricted = !$markerpage && $this->grading_restricted($grade->id, $userid);
+        $gradinglocked = $this->grading_locked($userid);
+        $gradingenabled = !$gradingdisabled && !$gradinglocked && !$gradingrestricted;
+        $resolutionmethod = $this->is_using_multiple_marking()
+            ? $this->get_resolution_method()
+            : null;
         if ($gradingrestricted) {
             $warning = $this->get_renderer()->notification(get_string('gradingrestricted', 'assign'), 'warning', false);
             $mform->addElement('html', $warning);
@@ -9236,6 +9266,33 @@ class assign {
             }
         }
 
+        if ($resolutionmethod && !$markerpage) {
+            $current = $resolutionmethod->get_current_select_key($grade);
+            if ($resolutionmethod->can_select($grade, $gradingenabled)) {
+                $options = $resolutionmethod->get_select_options($grade);
+                $method = $mform->addElement(
+                    'select',
+                    'resolutionmethod',
+                    get_string('multimarkmethod', 'assign'),
+                    $options,
+                );
+                $method->setSelected($current);
+                if (count($options) <= 1) {
+                    $method->freeze();
+                }
+            } else if ($current !== '') {
+                $mform->addElement(
+                    'static',
+                    'resolutionmethod',
+                    get_string('multimarkmethod', 'assign'),
+                    $resolutionmethod->get_current_resolution_label($grade),
+                );
+            }
+            if (!$resolutionmethod->can_modify_directly() && $mform->elementExists('grade')) {
+                $mform->freeze('grade');
+            }
+        }
+
         $gradinginfo = grade_get_grades($this->get_course()->id,
                                         'mod',
                                         'assign',
@@ -9318,7 +9375,6 @@ class assign {
 
             // The grade and mark should be read-only once it has already been released, or ready for release.
             $gradingstatus = $this->get_grading_status($userid);
-            $gradinglocked = $this->grading_locked($userid);
             if ($gradinglocked && $mform->elementExists('grade')) {
                 $mform->freeze('grade');
             }
@@ -10201,6 +10257,10 @@ class assign {
 
         $grade = $this->get_user_grade($userid, true, $attemptnumber);
         $originalgrade = $grade->grade;
+        $originalresolution = null;
+        if (property_exists($formdata, 'resolutionmethod')) {
+            $originalresolution = $this->get_resolution_method()->get_current_select_key($grade);
+        }
         $gradingdisabled = $this->grading_disabled($userid);
         $gradinginstance = $this->get_grading_instance($userid, $grade, $gradingdisabled);
         $gradingrestricted = $this->grading_restricted($grade->id, $userid);
@@ -10248,7 +10308,8 @@ class assign {
                 }
             } else {
                 // Handle the case when grade is set to No Grade.
-                if (isset($formdata->grade) && !$gradinginstance && !$gradingrestricted) {
+                $manualgrade = !$this->is_using_multiple_marking() || $this->get_resolution_method()->can_modify_directly();
+                if (isset($formdata->grade) && !$gradinginstance && !$gradingrestricted && $manualgrade) {
                     $grade->grade = grade_floatval(unformat_float($formdata->grade));
                 }
             }
@@ -10300,7 +10361,15 @@ class assign {
             ($grade->grade !== null && $grade->grade != -1) ||
             $feedbackmodified
         ) {
-            $this->update_grade($grade, !empty($formdata->addattempt));
+            if ($this->is_using_multiple_marking()) {
+                $this->get_resolution_method()->save_manual_grade($grade, !empty($formdata->addattempt));
+            } else {
+                $this->update_grade($grade, !empty($formdata->addattempt));
+            }
+        }
+
+        if (property_exists($formdata, 'resolutionmethod') && $originalresolution !== $formdata->resolutionmethod) {
+            $this->get_resolution_method()->save_select($grade, $formdata->resolutionmethod);
         }
 
         // Update allocated markers.
@@ -11914,7 +11983,7 @@ class assign {
                 continue;
             }
 
-            $this->clear_agreed_grade($grade);
+            $this->get_resolution_method()->clear_grade($grade, true);
         }
     }
 }

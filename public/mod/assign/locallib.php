@@ -3458,6 +3458,8 @@ class assign {
             $record->marker = $grade->grader;
             $record->mark = $mark;
             $record->workflowstate = $workflowstate;
+            $record->considered = 0;
+            $record->contributing = 0;
             $record->id = $DB->insert_record('assign_mark', $record);
         }
 
@@ -4562,6 +4564,8 @@ class assign {
                 'timemodified' => time(),
                 'marker' => $markerid,
                 'mark' => null,
+                'considered' => 0,
+                'contributing' => 0,
             ]);
             $record = $DB->get_record('assign_mark', ['id' => $id]);
         }

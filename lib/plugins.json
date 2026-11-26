@@ -25,6 +25,7 @@
         "assignresolution": [
             "average",
             "manual",
+            "marker",
             "maximum"
         ],
         "assignsubmission": [

@@ -3461,6 +3461,8 @@ class assign {
             $record->marker = $grade->grader;
             $record->mark = $mark;
             $record->workflowstate = $workflowstate;
+            $record->considered = 0;
+            $record->contributing = 0;
             $record->id = $DB->insert_record('assign_mark', $record);
         }
 
@@ -3625,7 +3627,9 @@ class assign {
     public function clear_agreed_grade(stdClass $grade): bool {
         $grade->grade = -1;
         $grade->grader = -1;
-        return $this->update_grade($grade);
+        $updated = $this->update_grade($grade);
+        $this->get_resolution_method()->set_marker_flags($grade, [], []);
+        return $updated;
     }
 
     /**
@@ -4570,6 +4574,8 @@ class assign {
                 'timemodified' => time(),
                 'marker' => $markerid,
                 'mark' => null,
+                'considered' => 0,
+                'contributing' => 0,
             ]);
             $record = $DB->get_record('assign_mark', ['id' => $id]);
         }

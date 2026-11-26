@@ -156,6 +156,83 @@ abstract class method {
     }
 
     /**
+     * Get marker IDs considered during grade resolution.
+     *
+     * @param \stdClass $grade Grade record for this attempt.
+     * @return int[]
+     */
+    final public function get_considered_markers(\stdClass $grade): array {
+        return $this->get_markers_with_flag($grade, 'considered');
+    }
+
+    /**
+     * Get marker IDs that contributed to the grade resolution.
+     *
+     * @param \stdClass $grade Grade record for this attempt.
+     * @return int[]
+     */
+    final public function get_contributing_markers(\stdClass $grade): array {
+        return $this->get_markers_with_flag($grade, 'contributing');
+    }
+
+    /**
+     * Get marker IDs with a persisted boolean flag.
+     *
+     * @param \stdClass $grade Grade record for this attempt.
+     * @param string $flag Persisted flag name.
+     * @return int[]
+     */
+    private function get_markers_with_flag(\stdClass $grade, string $flag): array {
+        global $DB;
+
+        $records = $DB->get_records('assign_mark', ['gradeid' => $grade->id, $flag => 1], 'id', 'marker');
+        return array_map('intval', array_column($records, 'marker'));
+    }
+
+    /**
+     * Replace marker resolution flags for a grade.
+     *
+     * @param \stdClass $grade Grade record for this attempt.
+     * @param int[] $considered Marker user IDs considered in the resolution.
+     * @param int[] $contributing Marker user IDs contributing to the result.
+     */
+    final public function set_marker_flags(\stdClass $grade, array $considered, array $contributing): void {
+        global $DB;
+
+        $params = ['gradeid' => $grade->id];
+        if ($considered) {
+            [$consideredsql, $consideredparams] = $DB->get_in_or_equal(
+                $considered,
+                SQL_PARAMS_NAMED,
+                'considered',
+            );
+            $consideredcondition = "marker {$consideredsql}";
+            $params += $consideredparams;
+        } else {
+            $consideredcondition = '0 = 1';
+        }
+        if ($contributing) {
+            [$contributingsql, $contributingparams] = $DB->get_in_or_equal(
+                $contributing,
+                SQL_PARAMS_NAMED,
+                'contributing',
+            );
+            $contributingcondition = "marker {$contributingsql}";
+            $params += $contributingparams;
+        } else {
+            $contributingcondition = '0 = 1';
+        }
+
+        $DB->execute(
+            "UPDATE {assign_mark}
+                SET considered = CASE WHEN {$consideredcondition} THEN 1 ELSE 0 END,
+                    contributing = CASE WHEN {$contributingcondition} THEN 1 ELSE 0 END
+              WHERE gradeid = :gradeid",
+            $params,
+        );
+    }
+
+    /**
      * Get the calculation currently determined by this resolution method.
      *
      * @param \stdClass $grade Grade record for this attempt.
@@ -206,8 +283,11 @@ abstract class method {
                 $considered,
                 $method->get_basename(),
             );
-            if ($updated && $this instanceof agreement_method) {
-                $this->after_resolution_saved($grade, $calculation->value);
+            if ($updated) {
+                $this->set_marker_flags($grade, $considered, $calculation->contributing);
+                if ($this instanceof agreement_method) {
+                    $this->after_resolution_saved($grade, $calculation->value);
+                }
             }
             $transaction->allow_commit();
             return $updated;

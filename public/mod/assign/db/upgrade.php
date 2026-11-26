@@ -297,5 +297,27 @@ function xmldb_assign_upgrade($oldversion) {
     // Automatically generated Moodle v5.3.0 release upgrade line.
     // Put any upgrade step following this.
 
+    if ($oldversion < 2026100502) {
+        // Define field considered to be added to assign_mark.
+        $table = new xmldb_table('assign_mark');
+        $field = new xmldb_field('considered', XMLDB_TYPE_INTEGER, '1', null, null, null, null, 'workflowstate');
+
+        // Conditionally launch add field considered.
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+
+        // Define field contributing to be added to assign_mark.
+        $table = new xmldb_table('assign_mark');
+        $field = new xmldb_field('contributing', XMLDB_TYPE_INTEGER, '1', null, null, null, null, 'considered');
+
+        // Conditionally launch add field contributing.
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+
+        upgrade_mod_savepoint(true, 2026100502, 'assign');
+    }
+
     return true;
 }

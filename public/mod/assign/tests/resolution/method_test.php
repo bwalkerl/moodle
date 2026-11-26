@@ -50,6 +50,34 @@ final class method_test extends \advanced_testcase {
     }
 
     /**
+     * Resolution methods can set marker flags and get markers based on flags.
+     */
+    public function test_marker_flags(): void {
+        global $DB;
+
+        $method = $this->setup_resolution_requirements([40, 80]);
+        $this->assertSame([], $method->get_considered_markers($this->grade));
+        $this->assertSame([], $method->get_contributing_markers($this->grade));
+
+        // Test setting flags directly.
+        $markerids = $this->get_marker_ids();
+        $method->set_marker_flags($this->grade, [$markerids[1]], [$markerids[1]]);
+        $this->assertSame([$markerids[1]], $method->get_considered_markers($this->grade));
+        $this->assertSame([$markerids[1]], $method->get_contributing_markers($this->grade));
+
+        // Marker flags should not depend on current allocations.
+        $DB->delete_records('assign_allocated_marker', ['assignment' => $this->grade->assignment]);
+        $method->clear_stored_records($this->grade);
+        $this->assertSame([$markerids[1]], $method->get_considered_markers($this->grade));
+        $this->assertSame([$markerids[1]], $method->get_contributing_markers($this->grade));
+
+        // Flags can be cleared.
+        $method->set_marker_flags($this->grade, [$markerids[1]], []);
+        $this->assertSame([$markerids[1]], $method->get_considered_markers($this->grade));
+        $this->assertSame([], $method->get_contributing_markers($this->grade));
+    }
+
+    /**
      * Grade resolution is controlled by the shared final implementation.
      */
     public function test_resolve_grade_is_final(): void {

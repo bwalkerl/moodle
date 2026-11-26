@@ -25,5 +25,5 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'mod_assign'; // Full name of the plugin (used for diagnostics).
-$plugin->version  = 2026100502;    // The current module version (Date: YYYYMMDDXX).
+$plugin->version  = 2026100503;    // The current module version (Date: YYYYMMDDXX).
 $plugin->requires = 2026100200;    // Requires this Moodle version.

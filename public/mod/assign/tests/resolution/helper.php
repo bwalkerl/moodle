@@ -78,7 +78,7 @@ trait helper {
         $this->setAdminUser();
         $course = $this->getDataGenerator()->create_course();
         $student = $this->getDataGenerator()->create_user();
-        $this->users[2] = $student;
+        $this->users[0] = $student;
         $this->getDataGenerator()->enrol_user($student->id, $course->id, 'student');
         $this->assignment = $this->create_instance($course, $params + [
             'grade' => 100,
@@ -88,20 +88,21 @@ trait helper {
             'optionalmarkercount' => 0,
         ]);
         $allocations = [];
-        foreach ($markvalues as $value) {
+        foreach ($markvalues as $pos => $value) {
             $marker = $this->getDataGenerator()->create_user();
             $this->getDataGenerator()->enrol_user($marker->id, $course->id, 'editingteacher');
-            $allocations[count($allocations) + 1] = [$marker->id];
+            $this->users[$pos + 1] = $marker;
+            $allocations[$pos + 1] = [$marker->id];
         }
         if ($allocations) {
             $this->assignment->update_marker_allocations($student->id, $allocations);
         }
         $grade = $this->assignment->get_user_grade($student->id, true);
-        foreach (array_values($markvalues) as $position => $value) {
-            $grade->grader = $allocations[$position + 1][0];
+        foreach (array_values($markvalues) as $pos => $value) {
+            $grade->grader = $this->users[$pos + 1]->id;
             $this->assignment->update_mark($grade, $value, ASSIGN_MARKING_WORKFLOW_STATE_READYFORREVIEW);
         }
-        $this->grade = $grade;
+        $this->grade = $this->assignment->get_user_grade($student->id, false);
         return $this->assignment->get_resolution_method();
     }
 

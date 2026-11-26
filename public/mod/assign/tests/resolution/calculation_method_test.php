@@ -65,6 +65,12 @@ final class calculation_method_test extends \advanced_testcase {
         $resolved = $calculation->resolve_grade($this->grade, false);
         $this->assertEquals(count($values) >= 2, $resolved);
         $this->assertEquals($expectedgrade, $this->get_current_grade()->grade);
+
+        // Confirm marker flags are updated.
+        $expectedconsidered = $resolved ? $this->get_marker_ids() : [];
+        $this->assertSame($expectedconsidered, $calculation->get_considered_markers($this->grade));
+        $expectedcontributing = $resolved ? $result->contributing : [];
+        $this->assertSame($expectedcontributing, $calculation->get_contributing_markers($this->grade));
     }
 
     /**

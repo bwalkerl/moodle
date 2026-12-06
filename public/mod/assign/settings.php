@@ -492,7 +492,11 @@ $ADMIN->add('assignsubmissionplugins', new assign_admin_page_manage_assign_plugi
 $ADMIN->add('modassignfolder', new admin_category('assignfeedbackplugins',
     new lang_string('feedbackplugins', 'assign'), !$module->is_enabled()));
 $ADMIN->add('assignfeedbackplugins', new assign_admin_page_manage_assign_plugins('assignfeedback'));
-
+$ADMIN->add(
+    'modassignfolder',
+    new admin_category('assignresolutionplugins', new lang_string('resolutionplugins', 'assign'), !$module->is_enabled())
+);
+$ADMIN->add('assignresolutionplugins', new assign_admin_page_manage_assign_plugins('assignresolution'));
 foreach (core_plugin_manager::instance()->get_plugins_of_type('assignsubmission') as $plugin) {
     /** @var \mod_assign\plugininfo\assignsubmission $plugin */
     $plugin->load_settings($ADMIN, 'assignsubmissionplugins', $hassiteconfig);
@@ -501,4 +505,9 @@ foreach (core_plugin_manager::instance()->get_plugins_of_type('assignsubmission'
 foreach (core_plugin_manager::instance()->get_plugins_of_type('assignfeedback') as $plugin) {
     /** @var \mod_assign\plugininfo\assignfeedback $plugin */
     $plugin->load_settings($ADMIN, 'assignfeedbackplugins', $hassiteconfig);
+}
+
+foreach (core_plugin_manager::instance()->get_plugins_of_type('assignresolution') as $plugin) {
+    /** @var \mod_assign\plugininfo\assignresolution $plugin */
+    $plugin->load_settings($ADMIN, 'assignresolutionplugins', $hassiteconfig);
 }

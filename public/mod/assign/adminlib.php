@@ -119,6 +119,11 @@ class assign_plugin_manager {
      * @return array The list of plugins
      */
     public function get_sorted_plugins_list() {
+        $class = \core_plugin_manager::resolve_plugininfo_class($this->subtype);
+        if ($class::plugintype_supports_ordering()) {
+            return array_keys($class::get_sorted_plugins() ?? []);
+        }
+
         $names = core_component::get_plugin_list($this->subtype);
 
         $result = array();
@@ -291,6 +296,13 @@ class assign_plugin_manager {
      * @return string The next page to display
      */
     public function move_plugin($plugintomove, $dir) {
+        $class = \core_plugin_manager::resolve_plugininfo_class($this->subtype);
+        if ($class::plugintype_supports_ordering()) {
+            $direction = $dir === 'up' ? $class::MOVE_UP : $class::MOVE_DOWN;
+            $class::change_plugin_order($plugintomove, $direction);
+            return 'view';
+        }
+
         // Get a list of the current plugins.
         $plugins = $this->get_sorted_plugins_list();
 

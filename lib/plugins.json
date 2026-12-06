@@ -22,6 +22,11 @@
             "file",
             "offline"
         ],
+        "assignresolution": [
+            "average",
+            "manual",
+            "maximum"
+        ],
         "assignsubmission": [
             "comments",
             "file",

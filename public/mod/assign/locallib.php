@@ -129,6 +129,7 @@ use mod_assign\output\assign_header;
 use mod_assign\output\assign_submission_status;
 use mod_assign\output\grading_app;
 use mod_assign\output\timelimit_panel;
+use mod_assign\resolution\method as resolution_method;
 
 /**
  * Standard base class for mod_assign (assignment types).
@@ -175,6 +176,9 @@ class assign {
 
     /** @var assign_feedback_plugin[] list of the installed feedback plugins */
     private $feedbackplugins;
+
+    /** @var resolution_method|null Assignment resolution method. */
+    private ?resolution_method $resolutionmethod = null;
 
     /** @var string action to be used to return to this page
      *              (without repeating any form submissions etc).
@@ -3483,6 +3487,21 @@ class assign {
     }
 
     /**
+     * Get the resolution method configured for this assignment.
+     *
+     * @return resolution_method
+     */
+    public function get_resolution_method(): resolution_method {
+        if (!isset($this->resolutionmethod)) {
+            $classname = \mod_assign\plugininfo\assignresolution::get_resolution_class(
+                $this->get_instance()->multimarkmethod ?? '',
+            );
+            $this->resolutionmethod = new $classname($this);
+        }
+        return $this->resolutionmethod;
+    }
+
+    /**
      * Whether the conditions for determining an agreed grade from current marks are met.
      * Placeholder function until multi marking methods have their own class.
      *
@@ -3534,7 +3553,7 @@ class assign {
      * @param string $method Method used to calculate the agreed grade. Defaults to multimarkmethod.
      * @return bool true if agreed grade was updated.
      */
-    protected function update_agreed_grade(stdClass $grade, ?float $calculated, array $markers, string $method = ''): bool {
+    public function update_agreed_grade(stdClass $grade, ?float $calculated, array $markers, string $method = ''): bool {
         if (empty($method)) {
             $method = $this->get_instance()->multimarkmethod;
         }
@@ -3554,7 +3573,7 @@ class assign {
      * @param stdClass $grade Grade object used by the assignment.
      * @return bool
      */
-    protected function clear_agreed_grade(stdClass $grade): bool {
+    public function clear_agreed_grade(stdClass $grade): bool {
         $grade->grade = -1;
         $grade->grader = -1;
         return $this->update_grade($grade);
@@ -8368,7 +8387,7 @@ class assign {
      *
      * @param stdClass $grade The grade record for the advanced grading instances.
      */
-    protected function resolve_advanced_grading_instances(stdClass $grade): void {
+    public function resolve_advanced_grading_instances(stdClass $grade): void {
         $controller = $this->get_grading_controller();
         if (!isset($controller) || !$this->is_using_multiple_marking()) {
             return;
@@ -11587,7 +11606,7 @@ class assign {
      * @param stdClass|null $mark The assign mark record.
      * @return bool
      */
-    protected function mark_is_marked(?stdClass $mark): bool {
+    public function mark_is_marked(?stdClass $mark): bool {
         // The marking workflow must be set as completed and contain a valid mark value.
         $completed = isset($mark->workflowstate) && $mark->workflowstate == ASSIGN_MARKING_WORKFLOW_STATE_READYFORREVIEW;
         return $completed && isset($mark->mark) && $mark->mark >= 0;

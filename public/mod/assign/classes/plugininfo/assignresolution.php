@@ -27,6 +27,121 @@ use core\plugininfo\base;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class assignresolution extends base {
+    /** Initial sort order placement for plugins not listed in the initial order. */
+    private const OTHER_PLUGINS = '__plugins__';
+
+    /** @var string[] Initial sort order. */
+    private const INITIAL_SORT_ORDER = [
+        'manual',
+        'maximum',
+        'average',
+        self::OTHER_PLUGINS,
+    ];
+
+    /**
+     * Whether a plugin supplies a valid resolution method.
+     *
+     * @param string $pluginname Plugin shortname.
+     * @return bool
+     */
+    public static function is_valid_method(string $pluginname): bool {
+        $method = 'assignresolution_' . $pluginname . '\\method';
+        return is_subclass_of($method, \mod_assign\resolution\method::class)
+            && (new \ReflectionClass($method))->isInstantiable();
+    }
+
+    /**
+     * Get the resolution method class supplied by this plugin.
+     *
+     * @return string
+     */
+    public function get_method_class(): string {
+        return $this->component . '\\method';
+    }
+
+    /**
+     * Get the initial order for resolution plugins before administrators set an order.
+     *
+     * @param string[] $pluginnames Plugin shortnames.
+     * @return string[] Plugin shortnames in initial display order.
+     */
+    public static function get_initial_sort_order(array $pluginnames): array {
+        $specifiedplugins = array_diff(self::INITIAL_SORT_ORDER, [self::OTHER_PLUGINS]);
+        $unspecifiedplugins = array_diff($pluginnames, $specifiedplugins);
+
+        $order = [];
+        foreach (self::INITIAL_SORT_ORDER as $pluginname) {
+            if ($pluginname === self::OTHER_PLUGINS) {
+                $order = array_merge($order, $unspecifiedplugins);
+            } else if (in_array($pluginname, $pluginnames, true)) {
+                $order[] = $pluginname;
+            }
+        }
+        return $order;
+    }
+
+    /**
+     * Get the class registered for a resolution shortname.
+     *
+     * @param string $shortname Resolution plugin shortname.
+     * @return string Resolution class, falling back to Manual when not registered.
+     */
+    public static function get_resolution_class(string $shortname): string {
+        $methods = self::get_resolution_methods();
+        return $methods[$shortname] ?? \assignresolution_manual\method::class;
+    }
+
+    /**
+     * Get valid resolution methods in assignment plugin order.
+     *
+     * @param bool $enabledonly Whether to include only enabled plugins.
+     * @return string[] Method classes keyed by shortname.
+     */
+    public static function get_resolution_methods(bool $enabledonly = false): array {
+        $sorted = [];
+        foreach (self::get_sorted_plugins($enabledonly) ?? [] as $name => $plugin) {
+            if (isset($plugin->rootdir) && self::is_valid_method($name)) {
+                $method = $plugin->get_method_class();
+                $sorted[$method::get_basename()] = $method;
+            }
+        }
+        return $sorted;
+    }
+
+    /**
+     * Get available assignment resolution methods, retaining the current method regardless of availability.
+     *
+     * @param \assign $assign Assignment being configured.
+     * @return string[] Method classes keyed by stored identifier, with Manual used for a missing current method.
+     */
+    public static function get_available_resolution_methods(\assign $assign): array {
+        $current = $assign->has_instance() ? ($assign->get_instance()->multimarkmethod ?? '') : '';
+        $methods = [];
+        foreach (self::get_resolution_methods(true) as $identifier => $method) {
+            if ($identifier !== $current && !$method::supports_assignment_selection()) {
+                continue;
+            }
+            $methods[$identifier] = $method;
+        }
+        if ($current && !isset($methods[$current])) {
+            $methods[$current] = self::get_resolution_class($current);
+        }
+        return $methods;
+    }
+
+    /**
+     * Get calculation methods in assignment plugin order.
+     *
+     * @param bool $enabledonly Whether to include only enabled plugins.
+     * @return string[] Calculation classes keyed by shortname.
+     */
+    public static function get_calculation_methods(bool $enabledonly = false): array {
+        return array_filter(
+            self::get_resolution_methods($enabledonly),
+            fn($method) => is_subclass_of($method, \mod_assign\resolution\calculation_method::class),
+        );
+    }
+
     #[\Override]
     public static function plugintype_supports_disabling(): bool {
         return true;
@@ -92,5 +207,65 @@ class assignresolution extends base {
     #[\Override]
     public function is_uninstall_allowed(): bool {
         return !$this->is_standard();
+    }
+
+    #[\Override]
+    public static function plugintype_supports_ordering(): bool {
+        return true;
+    }
+
+    #[\Override]
+    public static function get_sorted_plugins(bool $enabledonly = false): ?array {
+        $plugins = \core_plugin_manager::instance()->get_plugins_of_type('assignresolution');
+        $configured = false;
+        $ordered = [];
+        foreach ($plugins as $name => $plugin) {
+            $sortorder = get_config('assignresolution_' . $name, 'sortorder');
+            if ($sortorder !== false) {
+                $configured = true;
+            }
+
+            $sortorder = $sortorder ?: 0;
+            while (array_key_exists($sortorder, $ordered)) {
+                $sortorder++;
+            }
+            $ordered[$sortorder] = $name;
+        }
+
+        if ($configured) {
+            ksort($ordered);
+        } else {
+            $ordered = self::get_initial_sort_order(array_keys($plugins));
+        }
+
+        $sorted = [];
+        foreach ($ordered as $name) {
+            $plugin = $plugins[$name];
+            if (!$enabledonly || $plugin->is_enabled()) {
+                $sorted[$name] = $plugin;
+            }
+        }
+        return $sorted;
+    }
+
+    #[\Override]
+    public static function change_plugin_order(string $pluginname, int $direction): bool {
+        $plugins = array_keys(self::get_sorted_plugins() ?? []);
+        $currentindex = array_search($pluginname, $plugins, true);
+        if ($currentindex === false) {
+            return false;
+        }
+
+        $newindex = $currentindex + $direction;
+        if ($newindex < 0 || $newindex >= count($plugins)) {
+            return false;
+        }
+
+        [$plugins[$currentindex], $plugins[$newindex]] = [$plugins[$newindex], $plugins[$currentindex]];
+        foreach ($plugins as $sortorder => $name) {
+            set_config('sortorder', $sortorder, 'assignresolution_' . $name);
+        }
+        \core_plugin_manager::reset_caches();
+        return true;
     }
 }

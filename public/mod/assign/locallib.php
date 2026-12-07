@@ -84,15 +84,55 @@ define('ASSIGN_EVENT_TYPE_OPEN', 'open');
 define('ASSIGN_EVENT_TYPE_CLOSE', 'close');
 define('ASSIGN_EVENT_TYPE_EXTENSION', 'extension');
 
-define('ASSIGN_MULTIMARKING_METHOD_MANUAL', 'manual');
-define('ASSIGN_MULTIMARKING_METHOD_MAX', 'maximum');
-define('ASSIGN_MULTIMARKING_METHOD_AVERAGE', 'average');
+/**
+ * @deprecated since Moodle 6.0 MDL-90522
+ * @todo MDL-89401 Final deprecation in Moodle 7.0.
+ * Use \assignresolution_manual\method::get_basename().
+ */
+define('ASSIGN_MULTIMARKING_METHOD_MANUAL', \assignresolution_manual\method::get_basename());
+/**
+ * @deprecated since Moodle 6.0 MDL-90522
+ * @todo MDL-89401 Final deprecation in Moodle 7.0.
+ * Use \assignresolution_maximum\method::get_basename().
+ */
+define('ASSIGN_MULTIMARKING_METHOD_MAX', \assignresolution_maximum\method::get_basename());
+/**
+ * @deprecated since Moodle 6.0 MDL-90522
+ * @todo MDL-89401 Final deprecation in Moodle 7.0.
+ * Use \assignresolution_average\method::get_basename().
+ */
+define('ASSIGN_MULTIMARKING_METHOD_AVERAGE', \assignresolution_average\method::get_basename());
+/**
+ * @deprecated since Moodle 6.0 MDL-90522
+ * @todo MDL-89401 Final deprecation in Moodle 7.0.
+ * The first-mark calculation method is no longer available.
+ */
 define('ASSIGN_MULTIMARKING_METHOD_FIRST', 'first');
 
-define('ASSIGN_MULTIMARKING_AVERAGE_ROUND_NONE', 0);
-define('ASSIGN_MULTIMARKING_AVERAGE_ROUND_NATURAL', 1);
-define('ASSIGN_MULTIMARKING_AVERAGE_ROUND_DOWN', 2);
-define('ASSIGN_MULTIMARKING_AVERAGE_ROUND_UP', 3);
+/**
+ * @deprecated since Moodle 6.0 MDL-90522
+ * @todo MDL-89401 Final deprecation in Moodle 7.0.
+ * Use \mod_assign\resolution\rounding::NONE->value.
+ */
+define('ASSIGN_MULTIMARKING_AVERAGE_ROUND_NONE', \mod_assign\resolution\rounding::NONE->value);
+/**
+ * @deprecated since Moodle 6.0 MDL-90522
+ * @todo MDL-89401 Final deprecation in Moodle 7.0.
+ * Use \mod_assign\resolution\rounding::NATURAL->value.
+ */
+define('ASSIGN_MULTIMARKING_AVERAGE_ROUND_NATURAL', \mod_assign\resolution\rounding::NATURAL->value);
+/**
+ * @deprecated since Moodle 6.0 MDL-90522
+ * @todo MDL-89401 Final deprecation in Moodle 7.0.
+ * Use \mod_assign\resolution\rounding::DOWN->value.
+ */
+define('ASSIGN_MULTIMARKING_AVERAGE_ROUND_DOWN', \mod_assign\resolution\rounding::DOWN->value);
+/**
+ * @deprecated since Moodle 6.0 MDL-90522
+ * @todo MDL-89401 Final deprecation in Moodle 7.0.
+ * Use \mod_assign\resolution\rounding::UP->value.
+ */
+define('ASSIGN_MULTIMARKING_AVERAGE_ROUND_UP', \mod_assign\resolution\rounding::UP->value);
 
 define('ASSIGN_MULTIMARKING_ACTION_NONE', 'none');
 define('ASSIGN_MULTIMARKING_ACTION_CALCULATE_MISSING', 'missing');
@@ -1668,6 +1708,7 @@ class assign {
         $result = $DB->update_record('assign', $update);
         $this->instance = $DB->get_record('assign', array('id'=>$update->id), '*', MUST_EXIST);
         $this->userinstances = [];
+        $this->resolutionmethod = null;
 
         $this->save_intro_draft_files($formdata);
 
@@ -3433,6 +3474,7 @@ class assign {
             return false;
         }
 
+        $this->get_resolution_method()->reset_state($grade->id);
         if (!$this->calculate_and_save_agreed_grade($grade, $clearstale)) {
             // Update grade timemodified as it's used to prevent stale form submissions.
             $timemodified = \core\di::get(\core\clock::class)->time();
@@ -3453,37 +3495,24 @@ class assign {
             return false;
         }
 
+        // Guard against recursion if a resolution method updates allocated markers.
+        foreach (array_slice(debug_backtrace(DEBUG_BACKTRACE_PROVIDE_OBJECT), 1) as $frame) {
+            if (
+                ($frame['function'] ?? '') === __FUNCTION__
+                && ($frame['object'] ?? null) === $this
+                && ($frame['args'][0]->userid ?? null) == $grade->userid
+            ) {
+                return false;
+            }
+        }
+
         // Marker allocation per attempt isn't stored, so we can only calculate the latest attempt.
         $latest = $this->get_user_grade($grade->userid, false);
         if ($grade->attemptnumber != $latest->attemptnumber) {
             return false;
         }
 
-        // Check if the conditions to determine an agreed grade are met.
-        if (!$this->can_determine_agreed_grade($grade->id, $grade->userid)) {
-            // Clear stale agreed grade calculations.
-            if ($clearstale && isset($grade->grade) && $grade->grade != -1) {
-                return $this->clear_agreed_grade($grade);
-            }
-            return false;
-        }
-
-        // Resolve current advanced grading instances.
-        $this->resolve_advanced_grading_instances($grade);
-
-        // Calculate the agreed grade based on the marks.
-        // Placeholder until multi marking methods have their own class.
-        $marks = $this->get_marks($grade->id, $grade->userid);
-        switch ($this->get_instance()->multimarkmethod) {
-            case 'maximum':
-                return $this->calculate_and_update_grade_from_maximum_mark($grade, $marks);
-            case 'average':
-                return $this->calculate_and_update_grade_from_average_mark($grade, $marks);
-        }
-
-        // The manual method requires a manual intervention to set the grade, so nothing to do here.
-
-        return false;
+        return $this->get_resolution_method()->resolve_grade($latest, $clearstale);
     }
 
     /**
@@ -3505,13 +3534,21 @@ class assign {
      * Whether the conditions for determining an agreed grade from current marks are met.
      * Placeholder function until multi marking methods have their own class.
      *
+     * @deprecated since Moodle 6.0 MDL-90522 - Use assign::get_resolution_method()->can_resolve_grade($grade) instead.
+     * @todo MDL-89401 Final deprecation in Moodle 7.0.
      * @param int $gradeid
      * @param int $studentid
      * @return bool Whether a grade can be determined from the provided marks.
      */
+    #[\core\attribute\deprecated(
+        replacement: 'assign::get_resolution_method()->can_resolve_grade($grade)',
+        since: '6.0',
+        mdl: 'MDL-90522',
+    )]
     public function can_determine_agreed_grade(int $gradeid, int $studentid): bool {
-        // We can only determine grades when all expected markers have finished marking.
-        return $this->all_markers_marked($gradeid, $studentid);
+        deprecation::emit_deprecation([self::class, __FUNCTION__]);
+        $grade = $this->get_grade($gradeid);
+        return $this->get_resolution_method()->can_resolve_grade($grade);
     }
 
     /**
@@ -3522,23 +3559,32 @@ class assign {
      * @return bool
      */
     protected function should_clear_stale_agreed_grade(stdClass $grade): bool {
-        // Automatic clearing should only be applied to calculation methods.
-        if ($this->get_instance()->multimarkmethod === ASSIGN_MULTIMARKING_METHOD_MANUAL) {
+        // Automatic clearing should only be applied to automatic resolution methods.
+        $resolution = $this->get_resolution_method();
+        if (!$resolution->is_automatic()) {
             return false;
         }
 
         // We don't want to clear manual or legacy agreed grades that don't meet current requirements.
-        return $this->can_determine_agreed_grade($grade->id, $grade->userid);
+        return $resolution->can_resolve_grade($grade);
     }
 
     /**
      * Returns whether all markers have marked.
      *
+     * @deprecated since Moodle 6.0 MDL-90522 - Use assign::get_resolution_method()->can_resolve_grade($grade) instead.
+     * @todo MDL-89401 Final deprecation in Moodle 7.0.
      * @param int $gradeid
      * @param int $studentid
-     * @return bool Whether all markers have marked.
+     * @return bool Whether all markers have marked
      */
+    #[\core\attribute\deprecated(
+        replacement: 'assign::get_resolution_method()->can_resolve_grade($grade)',
+        since: '6.0',
+        mdl: 'MDL-90522',
+    )]
     public function all_markers_marked(int $gradeid, int $studentid): bool {
+        deprecation::emit_deprecation([self::class, __FUNCTION__]);
         $markrecords = $this->get_mark_records($gradeid, $studentid);
         $markrecords = array_filter($markrecords, fn($mark) => $this->mark_is_marked($mark));
         return count($markrecords) >= $this->expected_marker_count($studentid);
@@ -3547,13 +3593,21 @@ class assign {
     /**
      * Updates agreed grade to the calculated value.
      *
+     * @deprecated since Moodle 6.0 MDL-90522 - Use assign::get_resolution_method()->resolve_grade($grade) instead.
+     * @todo MDL-89401 Final deprecation in Moodle 7.0.
      * @param stdClass $grade Grade object used by the assignment.
      * @param float|null $calculated Calculated grade value.
      * @param array $markers User IDs of markers considered for the agreed grade.
      * @param string $method Method used to calculate the agreed grade. Defaults to multimarkmethod.
      * @return bool true if agreed grade was updated.
      */
+    #[\core\attribute\deprecated(
+        replacement: 'assign::get_resolution_method()->resolve_grade($grade)',
+        since: '6.0',
+        mdl: 'MDL-90522',
+    )]
     public function update_agreed_grade(stdClass $grade, ?float $calculated, array $markers, string $method = ''): bool {
+        deprecation::emit_deprecation([self::class, __FUNCTION__]);
         if (empty($method)) {
             $method = $this->get_instance()->multimarkmethod;
         }
@@ -3582,11 +3636,19 @@ class assign {
     /**
      * Calculate and update the assignment grade to be the average of the marks received, taking into account rounding.
      *
+     * @deprecated since Moodle 6.0 MDL-90522 Use \assignresolution_average\method instead.
+     * @todo MDL-89401 Final deprecation in Moodle 7.0.
      * @param stdClass $grade Grade object used by the assignment.
      * @param array $marks Array of marker marks to average, keyed by marker ID.
      * @return bool
      */
+    #[\core\attribute\deprecated(
+        replacement: '\\assignresolution_average\\method',
+        since: '6.0',
+        mdl: 'MDL-90522',
+    )]
     protected function calculate_and_update_grade_from_average_mark(stdClass $grade, array $marks): bool {
+        deprecation::emit_deprecation([self::class, __FUNCTION__]);
         $value = array_sum($marks) / count($marks);
         // Do we need to round?
         if (is_float($value)) {
@@ -3605,11 +3667,19 @@ class assign {
     /**
      * Calculate and update the assignment grade to be the maximum mark received.
      *
+     * @deprecated since Moodle 6.0 MDL-90522 Use \assignresolution_maximum\method instead.
+     * @todo MDL-89401 Final deprecation in Moodle 7.0.
      * @param stdClass $grade Grade object used by the assignment.
      * @param array $marks Array of marker marks, keyed by marker ID.
      * @return bool
      */
+    #[\core\attribute\deprecated(
+        replacement: '\\assignresolution_maximum\\method',
+        since: '6.0',
+        mdl: 'MDL-90522',
+    )]
     protected function calculate_and_update_grade_from_maximum_mark(stdClass $grade, array $marks): bool {
+        deprecation::emit_deprecation([self::class, __FUNCTION__]);
         $value = grade_floatval(max($marks));
         return $this->update_agreed_grade($grade, $value, array_keys($marks));
     }
@@ -8279,6 +8349,7 @@ class assign {
 
         // Recalculate the workflow state and agreed grade if required.
         if ($grade) {
+            $this->get_resolution_method()->reset_state($grade->id);
             $flags = $this->get_user_flags($grade->userid, true);
             $this->calculate_and_save_overall_workflow_state($grade, $flags, $flags->workflowstate);
         }
@@ -8365,6 +8436,7 @@ class assign {
 
         // Recalculate the workflow state and agreed grade if required.
         if ($grade) {
+            $this->get_resolution_method()->reset_state($grade->id);
             $flags = $this->get_user_flags($grade->userid, true);
             $this->calculate_and_save_overall_workflow_state($grade, $flags, $flags->workflowstate);
 
@@ -8973,7 +9045,12 @@ class assign {
             return false;
         }
 
-        return empty($gradeid) || !$this->all_markers_marked($gradeid, $studentid);
+        if (empty($gradeid)) {
+            return true;
+        }
+
+        $grade = $this->get_grade($gradeid);
+        return !$this->get_resolution_method()->can_resolve_grade($grade);
     }
 
     /**
@@ -11785,11 +11862,7 @@ class assign {
     public function recalculate_agreed_grades(string $action): void {
         switch ($action) {
             case ASSIGN_MULTIMARKING_ACTION_RECALCULATE:
-                if ($this->get_instance()->multimarkmethod === ASSIGN_MULTIMARKING_METHOD_MANUAL) {
-                    $this->clear_all_agreed_grades();
-                } else {
-                    $this->update_all_agreed_grades();
-                }
+                $this->update_all_agreed_grades();
                 break;
             case ASSIGN_MULTIMARKING_ACTION_CLEAR:
                 $this->clear_all_agreed_grades();
@@ -11847,7 +11920,7 @@ class assign {
             }
 
             // Calculate missing agreed grades that can now be determined.
-            if ($this->can_determine_agreed_grade($grade->id, $grade->userid)) {
+            if ($this->get_resolution_method()->can_resolve_grade($grade)) {
                 $this->calculate_and_save_agreed_grade($grade, false);
             }
         }

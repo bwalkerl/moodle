@@ -297,5 +297,17 @@ function xmldb_assign_upgrade($oldversion) {
     // Automatically generated Moodle v5.3.0 release upgrade line.
     // Put any upgrade step following this.
 
+    if ($oldversion < 2026100501) {
+        // Changing precision of field multimarkmethod on table assign to (100).
+        $table = new xmldb_table('assign');
+        $field = new xmldb_field('multimarkmethod', XMLDB_TYPE_CHAR, '100', null, null, null, null, 'optionalmarkercount');
+
+        // Launch change of precision for field multimarkmethod.
+        $dbman->change_field_precision($table, $field);
+
+        // Assign savepoint reached.
+        upgrade_mod_savepoint(true, 2026100501, 'assign');
+    }
+
     return true;
 }

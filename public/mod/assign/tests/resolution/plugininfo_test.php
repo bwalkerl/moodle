@@ -270,4 +270,61 @@ final class plugininfo_test extends \advanced_testcase {
         $this->assertSame(manual::class, assignresolution::get_resolution_class('absent'));
         $this->assertSame(manual::class, assignresolution::get_resolution_class('bad-name'));
     }
+
+    /**
+     * Tests the availability of disabled resolution methods on the assign mod_form.
+     */
+    public function test_disabled_resolution_method_form(): void {
+        $this->resetAfterTest();
+        assignresolution::enable_plugin(maximum::get_basename(), false);
+        assignresolution::enable_plugin(average::get_basename(), false);
+
+        // Keep the disabled method available when it is already selected.
+        $choices = $this->get_resolution_method_dropdown(maximum::get_basename());
+        $this->assertTrue($choices->has_value(maximum::get_basename()));
+
+        // Hide the disabled method when another method is selected.
+        $this->assertFalse($choices->has_value(average::get_basename()));
+    }
+
+    /**
+     * Tests the availability of missing resolution methods on the assign mod_form.
+     */
+    public function test_missing_resolution_method_form(): void {
+        $this->resetAfterTest();
+        $method = 'missing';
+
+        // Retain the unavailable stored method as a choice.
+        $choices = $this->get_resolution_method_dropdown($method);
+        $this->assertTrue($choices->has_value($method));
+
+        // The missing method should resolve using manual.
+        $this->assertSame(manual::class, assignresolution::get_resolution_class($method));
+    }
+
+    /**
+     * Get assignment form method choices for a current resolution method.
+     *
+     * @param string $currentmethod Current assignment method.
+     * @return \core\output\choicelist
+     */
+    private function get_resolution_method_dropdown(string $currentmethod): \core\output\choicelist {
+        global $PAGE;
+        $course = $this->getDataGenerator()->create_course();
+        $assignment = $this->create_instance($course, [
+            'markercount' => 2,
+            'multimarkmethod' => $currentmethod,
+        ]);
+        $this->setAdminUser();
+        $PAGE->set_course($course);
+        $current = clone $assignment->get_instance();
+        $current->instance = $current->id;
+        $current->coursemodule = $assignment->get_course_module()->id;
+        $form = new \mod_assign_mod_form($current, 1, $assignment->get_course_module(), $course);
+        $form->set_data($current);
+        $quickform = (new \ReflectionProperty(\moodleform::class, '_form'))->getValue($form);
+        $element = $quickform->getElement('multimarkmethod');
+        $this->assertSame([$currentmethod], $element->getValue());
+        return (new \ReflectionProperty(\MoodleQuickForm_choicedropdown::class, 'choice'))->getValue($element);
+    }
 }

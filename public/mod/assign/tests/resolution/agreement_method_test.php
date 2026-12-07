@@ -167,6 +167,49 @@ final class agreement_method_test extends \advanced_testcase {
     }
 
     /**
+     * Resolution can update an optional marker without recalculating recursively.
+     */
+    public function test_marker_allocation_does_not_recalculate(): void {
+        $this->setup_resolution_requirements([80], [
+            'markercount' => 1,
+            'optionalmarkercount' => 1,
+            'multimarkmethod' => average::get_basename(),
+        ]);
+        $grade = $this->get_current_grade();
+        $this->assertEquals(80, $grade->grade);
+        $assignment = $this->getMockBuilder(assign::class)
+            ->setConstructorArgs([
+                $this->assignment->get_context(),
+                $this->assignment->get_course_module(),
+                $this->assignment->get_course(),
+            ])
+            ->onlyMethods(['get_resolution_method'])
+            ->getMock();
+
+        $method = $this->getMockBuilder(agreement_method::class)
+            ->setConstructorArgs([$assignment])
+            ->onlyMethods(['select_agreement_rule', 'apply_actions'])
+            ->getMock();
+        $method->method('select_agreement_rule')->willReturn(average::class);
+
+        // Calculate and save agreed grades should be called twice, but resolve grade only once.
+        // Use apply actions as a proxy for resolve grade calls.
+        $method->expects($this->once())->method('apply_actions')->willReturnCallback(
+            function () use ($assignment, $grade): bool {
+                $assignment->update_marker_allocations($grade->userid, [2 => [0, 1]]);
+                $this->assertEquals(1, $assignment->get_marker_allocations($grade->userid)[2]->enabled);
+                return true;
+            },
+        );
+        $assignment->method('get_resolution_method')->willReturn($method);
+        $this->assertTrue($assignment->calculate_and_save_agreed_grade($grade, true));
+
+        // Grade should be reset because an optional marker was enabled.
+        $this->assertEquals(ASSIGN_GRADE_NOT_SET, $assignment->get_user_grade($grade->userid, false)->grade);
+        $this->assertEquals(1, $assignment->get_marker_allocations($grade->userid)[2]->enabled);
+    }
+
+    /**
      * Save hooks run inside the transaction on either side of the grade update.
      */
     public function test_resolve_grade_hooks(): void {

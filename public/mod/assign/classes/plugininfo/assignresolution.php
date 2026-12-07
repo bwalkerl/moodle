@@ -98,6 +98,27 @@ class assignresolution extends base {
     }
 
     /**
+     * Get available assignment resolution method classes, retaining the current identifier regardless of availability.
+     *
+     * @param \assign $assign Assignment being configured.
+     * @return (string|null)[] Resolution method classes keyed by stored identifier, or null when the class is missing.
+     */
+    public static function get_available_resolution_method_classes(\assign $assign): array {
+        $current = $assign->has_instance() ? ($assign->get_instance()->multimarkmethod ?? '') : '';
+        $classes = [];
+        foreach (self::get_resolution_method_classes(true) as $identifier => $class) {
+            if ($identifier !== $current && !$class::supports_assignment_selection()) {
+                continue;
+            }
+            $classes[$identifier] = $class;
+        }
+        if ($current && !isset($classes[$current])) {
+            $classes[$current] = self::get_resolution_method_classes()[$current] ?? null;
+        }
+        return $classes;
+    }
+
+    /**
      * Get calculation method classes in assignment plugin order.
      *
      * @param bool $enabledonly Whether to include only enabled plugins.

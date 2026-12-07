@@ -63,27 +63,27 @@ final class method_test extends \advanced_testcase {
         // Create a resolution that doesn't meet resolution requirements.
         $method = $this->setup_resolution_requirements();
 
-        // Clear an existing positive stale grade.
+        // Stale grades are cleared by default.
         $this->set_current_grade(75);
         $this->assertTrue($method->resolve_grade($this->grade));
         $this->assertEquals(ASSIGN_GRADE_NOT_SET, $this->get_current_grade()->grade);
 
-        // Clear a stale grade of zero.
-        $this->set_current_grade(0);
-        $this->assertTrue($method->resolve_grade($this->grade));
-        $this->assertEquals(ASSIGN_GRADE_NOT_SET, $this->get_current_grade()->grade);
-
-        // Preserve an existing grade when flag is false.
+        // Stale grades are preserved when clear stale is false.
         $this->set_current_grade(75);
         $this->assertFalse($method->resolve_grade($this->grade, false));
         $this->assertEquals(75, $this->get_current_grade()->grade);
 
-        // Do not clear a grade that is already unset.
+        // Stale grades with a value of 0 are cleared.
+        $this->set_current_grade(0);
+        $this->assertTrue($method->resolve_grade($this->grade));
+        $this->assertEquals(ASSIGN_GRADE_NOT_SET, $this->get_current_grade()->grade);
+
+        // Don't clear grades that aren't set.
         $this->set_current_grade(ASSIGN_GRADE_NOT_SET);
         $this->assertFalse($method->resolve_grade($this->grade));
         $this->assertEquals(ASSIGN_GRADE_NOT_SET, $this->get_current_grade()->grade);
 
-        // Do not clear when no grade record value exists.
+        // Don't clear null grade values.
         $this->set_current_grade(null);
         $this->assertFalse($method->resolve_grade($this->grade));
         $this->assertNull($this->get_current_grade()->grade);

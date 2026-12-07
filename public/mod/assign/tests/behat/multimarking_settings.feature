@@ -56,12 +56,12 @@ Feature: Assignment multimarking settings
     And I navigate to "Submissions" in current page administration
     And "Student 1" row "Grade" column of "generaltable" table should contain "40.00"
 
-    # Change multi marking calculation method.
+    # Change the resolution method.
     And I navigate to "Settings" in current page administration
     And I expand all fieldsets
-    And the "Calculate grade" "select" should be disabled
+    And the "Resolution method" "select" should be disabled
     And I set the field "Update agreed grades" to "Recalculate agreed grades"
-    And I set the field "Calculate grade" to "Average mark"
+    And I set the field "Resolution method" to "Average mark"
     And I press "Save and display"
     And I navigate to "Submissions" in current page administration
     And "Student 1" row "Grade" column of "generaltable" table should contain ""

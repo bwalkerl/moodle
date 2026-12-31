@@ -25,6 +25,7 @@
 require_once(__DIR__ . '/../../../../lib/behat/behat_base.php');
 
 use Behat\Gherkin\Node\TableNode;
+use Behat\Mink\Exception\ExpectationException;
 
 /**
  * Behat custom steps and configuration for mod_assign.
@@ -112,5 +113,26 @@ class behat_mod_assign extends behat_base {
         );
 
         $this->execute('behat_action_menu::i_choose_in_the_open_action_menu', get_string('markverb', 'mod_assign'));
+    }
+
+    /**
+     * Checks whether a field is disabled inside a container.
+     *
+     * @Then /^the "(?P<field_string>(?:[^"]|\\")*)" "field" should be (?P<state>enabled|disabled) in the "(?P<container_string>(?:[^"]|\\")*)" "(?P<container_selector>[^"]*)"$/
+     * @param string $field Field locator.
+     * @param string $state Expected state, "enabled" or "disabled".
+     * @param string $container Container locator.
+     * @param string $containertype Container selector type.
+     */
+    public function field_state_in_container(string $field, string $state, string $container, string $containertype): void {
+        $node = $this->get_node_in_container('field', $field, $containertype, $container);
+        $disabled = $node->hasAttribute('disabled');
+        $expected = $state === 'disabled';
+        if ($disabled !== $expected) {
+            throw new ExpectationException(
+                "The '{$field}' field is " . ($disabled ? 'disabled' : 'enabled') . " in the '{$container}' {$containertype}",
+                $this->getSession(),
+            );
+        }
     }
 }

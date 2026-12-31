@@ -47,6 +47,21 @@ abstract class calculation_method extends method {
     }
 
     /**
+     * Calculate a grade preview for a select key.
+     *
+     * @param \stdClass $grade Grade record for this attempt.
+     * @param array $markrecords Completed mark records keyed by marker ID.
+     * @param string|null $key Select key, or null for the default instance.
+     * @return calculation_result|null
+     */
+    public function calculate_grade_preview(\stdClass $grade, array $markrecords, ?string $key = null): ?calculation_result {
+        if (isset($key) && $key !== static::get_basename()) {
+            return null;
+        }
+        return $this->calculate_grade($grade, $markrecords);
+    }
+
+    /**
      * Calculates an agreed grade and identifies its contributing markers.
      *
      * @param \stdClass $grade Grade record for this attempt.

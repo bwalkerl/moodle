@@ -14,6 +14,8 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 import * as formSubmit from 'core_form/submit';
+import ajax from 'core/ajax';
+import {addIconToContainerRemoveOnCompletion} from 'core/loadingicon';
 import Notification from 'core/notification';
 import OptionalMarker from 'mod_assign/optional_marker';
 
@@ -33,12 +35,42 @@ const Selectors = {
     notifyStudentsCheckbox: 'input[type="checkbox"][name="sendstudentnotifications"]',
     notifyStudentsHidden: 'input[type="hidden"][name="sendstudentnotifications"]',
     saveButton: 'button[type="submit"]',
+    resolutionSelect: 'select.resolution-select',
+    quickGradeField: '.quickgrade[id^="quickgrade_"]',
 };
 
 /**
  * Initialize module.
  */
 export const init = () => {
+    const updateGradeField = async select => {
+        const field = select.closest('td.grade')?.querySelector(Selectors.quickGradeField);
+        if (!field) {
+            return;
+        }
+        const userid = select.name.match(/^quickgrade_(\d+)_resolution$/)?.[1];
+        const cmid = new URLSearchParams(window.location.search).get('id');
+        if (!userid || !cmid) {
+            return;
+        }
+        const manual = select.value === select.dataset.manualResolution;
+        field.disabled = !manual;
+        const key = select.value;
+        if (manual) {
+            return;
+        }
+
+        const request = ajax.call([{
+            methodname: 'mod_assign_calculate_grade_resolution',
+            args: {cmid, userid, key},
+        }])[0];
+        addIconToContainerRemoveOnCompletion(field.parentElement, request).catch(Notification.exception);
+        const grade = await request;
+        if (select.value === key) {
+            field.value = grade;
+        }
+    };
+
     const quickGradingSaveRegion = document.querySelector(Selectors.quickGradingSaveRegion);
     if (quickGradingSaveRegion) {
         const quickGradingSaveButton = quickGradingSaveRegion.querySelector(Selectors.saveButton);
@@ -61,6 +93,10 @@ export const init = () => {
     const quickGradingTable = document.querySelector(Selectors.quickGradingTable);
     if (quickGradingTable) {
         quickGradingTable.addEventListener('change', e => {
+            if (e.target.matches(Selectors.resolutionSelect)) {
+                updateGradeField(e.target).catch(Notification.exception);
+                return;
+            }
             const markerCheckbox = e.target;
             if (!markerCheckbox.matches(Selectors.markerEnabledCheckbox)) {
                 return;

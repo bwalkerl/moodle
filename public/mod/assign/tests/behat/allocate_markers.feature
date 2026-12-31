@@ -93,9 +93,11 @@ Feature: Allocate markers to student submissions
     Given the following "role capability" exists:
       | role                              | editingteacher |
       | mod/assign:managerestrictedgrades | allow          |
+      | mod/assign:editresolvedgrades     | allow          |
     And I am on the "A1" "assign activity" page logged in as teacher1
     And I navigate to "Submissions" in current page administration
     And I click on "Quick grading" "checkbox"
+    And I set the field "Grade resolution" in the "Student One" "table_row" to "Manual grade"
     And I set the field "User grade" in the "Student One" "table_row" to "50"
     When I click on "Enable" "checkbox" in the "Student One" "table_row"
     Then I should see "Enable" in the ".modal-footer" "css_element"
@@ -110,8 +112,10 @@ Feature: Allocate markers to student submissions
     Given the following "role capability" exists:
       | role                              | editingteacher |
       | mod/assign:managerestrictedgrades | allow          |
+      | mod/assign:editresolvedgrades     | allow          |
     And I am on the "A1" "assign activity" page logged in as teacher1
     And I go to "Student One" "Assignment 1" activity advanced grading page
+    And I set the field "Grade resolution" to "Manual grade"
     And I set the field "Grade out of 100" to "50"
     And I click on "Enable" "checkbox" in the "Marker 3" "form_row"
     And I set the field "Marker 3" to "Teacher Three"

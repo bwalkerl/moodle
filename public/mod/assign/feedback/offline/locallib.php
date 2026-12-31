@@ -208,6 +208,12 @@ class assign_feedback_offline extends assign_feedback_plugin {
                 }
 
                 // We updated the grade from the spreadsheet.
+                if (
+                    $grademodified && $this->assignment->is_using_multiple_marking() &&
+                    !$this->assignment->get_resolution_method()->can_modify_directly()
+                ) {
+                    $grademodified = false;
+                }
                 if ($grademodified) {
                     $grade->grade = $record->grade;
                     $grade->grader = $USER->id;

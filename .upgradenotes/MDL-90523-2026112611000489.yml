@@ -1,0 +1,10 @@
+issueNumber: MDL-90523
+notes:
+  mod_assign:
+    - message: >-
+        Direct edits to grades resolved by multiple marking now require the
+        `mod/assign:editresolvedgrades` capability, which is not granted by
+        default. Calculation selection is controlled separately by
+        `mod/assign:manageresolutionmethod` and
+        `mod/assign:manageresolutionmarker`.
+      type: changed

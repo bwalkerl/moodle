@@ -69,7 +69,7 @@ M.mod_assign.init_grading_table = function(Y) {
             });
         }
 
-        var quickgrade = Y.all('.gradingtable .quickgrade');
+        var quickgrade = Y.all('.gradingtable .quickgrade, .gradingtable .resolution-select');
         quickgrade.each(function(quick) {
             quick.on('change', function(e) {
                 this.get('parentNode').addClass('quickgrademodified');

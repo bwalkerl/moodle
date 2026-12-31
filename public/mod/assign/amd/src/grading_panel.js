@@ -28,6 +28,7 @@ define([
     'core/templates',
     'core/fragment',
     'core/ajax',
+    'core/loadingicon',
     'core/str',
     'mod_assign/grading_form_change_checker',
     'mod_assign/grading_events',
@@ -42,6 +43,7 @@ define([
     templates,
     fragment,
     ajax,
+    LoadingIcon,
     str,
     checker,
     GradingEvents,
@@ -316,6 +318,44 @@ define([
     };
 
     /**
+     * Control the enabled status for the grade field when using manual resolutions.
+     *
+     * @private
+     * @method _updateGradeFieldForResolution
+     * @param {Boolean} preview Whether to calculate and display a grade preview.
+     * @return {Promise<void>}
+     */
+    GradingPanel.prototype._updateGradeFieldForResolution = async function(preview = false) {
+        var resolution = this._region.find('[name="resolutionmethod"]');
+        var grade = this._region.find('[name="grade"]');
+        if (!resolution.length || !grade.length) {
+            return;
+        }
+        var manual = resolution.val() === resolution.data('manual-resolution');
+        var key = resolution.val();
+        grade.prop('disabled', !manual);
+        if (!preview || manual) {
+            return;
+        }
+
+        var cmid = new URLSearchParams(window.location.search).get('id');
+        if (!cmid) {
+            return;
+        }
+
+        var request = ajax.call([{
+            methodname: 'mod_assign_calculate_grade_resolution',
+            args: {cmid, userid: this._lastUserId, key},
+        }])[0];
+        var label = this._region.find('#id_grade_label');
+        LoadingIcon.addIconToContainerRemoveOnCompletion(label, request).catch(notification.exception);
+        var gradevalue = await request;
+        if (resolution.val() === key) {
+            grade.val(gradevalue);
+        }
+    };
+
+    /**
      * Get the user context - re-render the template in the page.
      *
      * @private
@@ -368,6 +408,7 @@ define([
 
                         this._niceReplaceNodeContents(this._region, html, js)
                         .done(function() {
+                            this._updateGradeFieldForResolution();
                             checker.saveFormState('[data-region="grade-panel"] .gradeform');
                             OptionalMarker.saveEnabledState();
                             $(document).on('editor-content-restored', function() {
@@ -461,6 +502,9 @@ define([
         region.on('submit', 'form', function(e) {
             e.preventDefault();
         });
+        region.on('change', '[name="resolutionmethod"]', function() {
+            this._updateGradeFieldForResolution(true).catch(notification.exception);
+        }.bind(this));
 
         docElement.on('next-user', this._getNextUser.bind(this));
         docElement.on('user-changed', this._refreshGradingPanel.bind(this));

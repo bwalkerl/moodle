@@ -190,6 +190,7 @@ final class modifiable_test extends \advanced_testcase {
         $this->assertArrayHasKey('', $method->get_select_options($this->grade));
         $this->assertSame($method->get_manual_select_key(), array_key_last($method->get_select_options($this->grade)));
 
+        $this->assertNull($method->resolve_grade_preview($this->grade, ''));
         $this->assertTrue($method->save_select($this->grade, ''));
         $this->assertEquals(ASSIGN_GRADE_NOT_SET, $this->get_current_grade()->grade);
         $this->assertSame('', $method->get_current_select_key($this->grade));
@@ -496,6 +497,7 @@ final class modifiable_test extends \advanced_testcase {
         $this->assertSame('unavailable:missing', $key);
         $this->assertSame('Missing', $method->get_current_resolution_label($this->grade));
         $this->assertArrayHasKey($key, $method->get_select_options($this->grade));
+        $this->assertEquals(75, $method->resolve_grade_preview($this->grade, $key));
         $this->assertFalse($method->resolve_grade($this->grade));
         $this->assertEquals(75, $this->get_current_grade()->grade);
 
@@ -541,5 +543,221 @@ final class modifiable_test extends \advanced_testcase {
             ['', $resolution->get_manual_select_key()],
             array_keys($resolution->get_select_options($this->grade)),
         );
+    }
+
+    /**
+     * Test calculating selectable resolution grades without saving a change.
+     */
+    public function test_resolve_grade_preview(): void {
+        $this->setup_resolution_requirements([40, 80]);
+        $instance = clone $this->assignment->get_instance();
+        $instance->instance = $instance->id;
+        $instance->advancedgradingmethod_submissions = '';
+        $instance->multimarkmethod = average::get_basename();
+        $this->assignment->update_instance($instance);
+        $method = $this->assignment->get_resolution_method();
+        $grade = $this->get_current_grade();
+        $currentkey = $method->get_current_select_key($grade);
+        $markerid = $this->get_marker_ids()[0];
+
+        $this->assertCount(2, $method->get_completed_mark_records($grade));
+        $this->assertInstanceOf(average::class, $method->determine_calculation_method($grade));
+        $this->assertNull($method->resolve_grade_preview($grade, ''));
+        $this->assertNull($method->resolve_grade_preview($grade, $method->get_manual_select_key()));
+        $this->assertEquals(60, $method->resolve_grade_preview($grade, $method->get_default_select_key()));
+        $this->assertEquals(80, $method->resolve_grade_preview($grade, maximum::get_basename()));
+        $this->assertEquals(40, $method->resolve_grade_preview(
+            $grade,
+            marker::get_instance_key(['marker' => $markerid]),
+        ));
+        $this->assertSame($currentkey, $method->get_current_select_key($grade));
+
+        $method->save_select($grade, marker::get_instance_key(['marker' => $markerid]));
+        $grade->grader = $this->get_marker_ids()[1];
+        $this->assignment->update_mark($grade, null, ASSIGN_MARKING_WORKFLOW_STATE_NOTMARKED);
+        $this->assertNull($method->resolve_grade_preview($grade, $method->get_default_select_key()));
+        $this->assertEquals(40, $method->resolve_grade_preview($grade, maximum::get_basename()));
+        $this->assertEquals(40, $method->resolve_grade_preview(
+            $grade,
+            marker::get_instance_key(['marker' => $markerid]),
+        ));
+        $grade = $this->get_current_grade();
+        $this->assertTrue($method->save_select($grade, $method->get_default_select_key()));
+        $this->assertSame($method->get_default_select_key(), $method->get_current_select_key($grade));
+        $this->assertEquals(ASSIGN_GRADE_NOT_SET, $this->get_current_grade()->grade);
+    }
+
+    /**
+     * Tests quick grading table and grading panel call save manual grade for manual modifications.
+     */
+    public function test_save_manual_grade_interface(): void {
+        global $USER;
+
+        $method = $this->setup_resolution_requirements([40, 80]);
+        $student = $this->users[0];
+        $this->setAdminUser();
+        $USER->ignoresesskey = true;
+
+        // Grading panel.
+        $this->assignment->testable_apply_grade_to_user((object) [
+            'grade' => 75,
+            'resolutionmethod' => $method->get_manual_select_key(),
+        ], $student->id, 0);
+        $grade = $this->get_current_grade();
+        $this->assertEquals(75, $grade->grade);
+        $this->assertTrue($method->has_manual_grade($grade));
+
+        // Clear between tests.
+        $method->clear_grade($grade, true);
+        $method->reset_state($grade->id);
+        $this->assertFalse($method->has_manual_resolution($grade->id));
+
+        // Quick grading table.
+        $time = \core\di::get(\core\clock::class)->time();
+        $this->assignment->testable_process_save_quick_grades([
+            'grademodified_' . $student->id => $time,
+            'gradeattempt_' . $student->id => '',
+            'quickgrade_' . $student->id => '60.0',
+            'quickgrade_' . $student->id . '_resolution' => $method->get_manual_select_key(),
+        ]);
+        $grade = $this->get_current_grade();
+        $this->assertEquals(60, $grade->grade);
+        $this->assertTrue($method->has_manual_grade($grade));
+    }
+
+    /**
+     * Tests quick grading table and grading panel call save select.
+     */
+    public function test_save_select_interface(): void {
+        global $USER;
+
+        $method = $this->setup_resolution_requirements([40, 80]);
+        $student = $this->users[0];
+        $this->setAdminUser();
+        $USER->ignoresesskey = true;
+
+        // Grading panel.
+        $this->assignment->testable_apply_grade_to_user((object) ['resolutionmethod' => average::get_basename()], $student->id, 0);
+        $grade = $this->get_current_grade();
+        $this->assertTrue($method->has_manual_resolution($grade->id));
+        $this->assertInstanceOf(average::class, $method->get_current_calculation_method($grade->id));
+        $this->assertEquals(60, $grade->grade);
+
+        // Clear between tests.
+        $method->clear_grade($grade, true);
+        $method->reset_state($grade->id);
+        $this->assertFalse($method->has_manual_resolution($grade->id));
+
+        // Quick grading table.
+        $time = \core\di::get(\core\clock::class)->time();
+        $this->assignment->testable_process_save_quick_grades([
+            'grademodified_' . $student->id => $time,
+            'gradeattempt_' . $student->id => '',
+            'quickgrade_' . $student->id => '60.0',
+            'quickgrade_' . $student->id . '_resolution' => average::get_basename(),
+        ]);
+        $grade = $this->get_current_grade();
+        $this->assertTrue($method->has_manual_resolution($grade->id));
+        $this->assertInstanceOf(average::class, $method->get_current_calculation_method($grade->id));
+        $this->assertEquals(60, $grade->grade);
+    }
+
+    /**
+     * Quick grading can save a calculation selection before a grade exists.
+     */
+    public function test_quick_grade_select_without_grade_record(): void {
+        global $DB, $USER;
+
+        $method = $this->setup_resolution_requirements();
+        $student = $this->users[0];
+        $USER->ignoresesskey = true;
+
+        // Remove record.
+        $method->clear_grade($this->grade, true);
+        $assignmentid = $this->assignment->get_instance()->id;
+        $DB->delete_records('assign_grades', ['id' => $this->grade->id]);
+        $this->assertFalse($DB->record_exists('assign_grades', ['assignment' => $assignmentid]));
+
+        // Confirm options are available for mocked grade records without an id.
+        $grade = (object) [
+            'id' => 0,
+            'userid' => $this->grade->userid,
+            'attemptnumber' => $this->grade->attemptnumber,
+            'grade' => ASSIGN_GRADE_NOT_SET,
+        ];
+        $options = $method->get_select_options($grade);
+        $this->assertEmpty($method->get_current_select_key($grade));
+        $this->assertGreaterThan(1, count($options));
+
+        // Confirm save updates the resolution method.
+        $this->assignment->testable_process_save_quick_grades([
+            'grademodified_' . $student->id => \core\di::get(\core\clock::class)->time(),
+            'gradeattempt_' . $student->id => '',
+            'quickgrade_' . $student->id => '-1',
+            'quickgrade_' . $student->id . '_resolution' => maximum::get_basename(),
+        ]);
+
+        $grade = $this->assignment->get_user_grade($student->id, true);
+        $this->assertTrue($method->has_manual_resolution($grade->id));
+        $this->assertInstanceOf(maximum::class, $method->get_current_calculation_method($grade->id));
+    }
+
+    /**
+     * Tests the grading panel and quick grading table release unchanged calculated grades.
+     */
+    public function test_release_calculated_grade(): void {
+        global $USER;
+
+        $method = $this->setup_calculation_requirements(average::class, [40, 80]);
+        $courseid = $this->assignment->get_course()->id;
+        $instanceid = $this->assignment->get_instance()->id;
+        $student = $this->users[0];
+        $USER->ignoresesskey = true;
+
+        $grade = $this->grade;
+        $resolution = $method->get_resolution_record($grade->id)->to_record();
+        $this->assertInstanceOf(average::class, $method->get_current_calculation_method($grade->id));
+        $gradinginfo = grade_get_grades($courseid, 'mod', 'assign', $instanceid, $student->id);
+        $this->assertNull($gradinginfo->items[0]->grades[$student->id]->grade);
+
+        // Grading panel.
+        $this->assignment->testable_apply_grade_to_user((object) [
+            'attemptnumber' => $grade->attemptnumber,
+            'workflowstate' => ASSIGN_MARKING_WORKFLOW_STATE_RELEASED,
+            'sendstudentnotifications' => false,
+        ], $student->id, $grade->attemptnumber);
+        $this->assertEquals($resolution, $method->get_resolution_record($grade->id)->to_record());
+        $gradinginfo = grade_get_grades($courseid, 'mod', 'assign', $instanceid, $student->id);
+        $this->assertEquals($grade->grade, $gradinginfo->items[0]->grades[$student->id]->grade);
+
+        // Grading panel can move the same calculation back to review without changing it.
+        $this->assignment->testable_apply_grade_to_user((object) [
+            'attemptnumber' => $grade->attemptnumber,
+            'workflowstate' => ASSIGN_MARKING_WORKFLOW_STATE_READYFORREVIEW,
+            'sendstudentnotifications' => false,
+        ], $student->id, $grade->attemptnumber);
+        $this->assertEquals($resolution, $method->get_resolution_record($grade->id)->to_record());
+        $gradinginfo = grade_get_grades($courseid, 'mod', 'assign', $instanceid, $student->id);
+        $this->assertNull($gradinginfo->items[0]->grades[$student->id]->grade);
+
+        // Quick grading table.
+        $this->assignment->testable_process_save_quick_grades([
+            'grademodified_' . $student->id => $grade->timemodified,
+            'gradeattempt_' . $student->id => $grade->attemptnumber,
+            'quickgrade_' . $student->id . '_workflowstate' => ASSIGN_MARKING_WORKFLOW_STATE_RELEASED,
+        ]);
+        $this->assertEquals($resolution, $method->get_resolution_record($grade->id)->to_record());
+        $gradinginfo = grade_get_grades($courseid, 'mod', 'assign', $instanceid, $student->id);
+        $this->assertEquals($grade->grade, $gradinginfo->items[0]->grades[$student->id]->grade);
+
+        // Quick grading can move the same calculation back to review without changing it.
+        $this->assignment->testable_process_save_quick_grades([
+            'grademodified_' . $student->id => $grade->timemodified,
+            'gradeattempt_' . $student->id => $grade->attemptnumber,
+            'quickgrade_' . $student->id . '_workflowstate' => ASSIGN_MARKING_WORKFLOW_STATE_INREVIEW,
+        ]);
+        $this->assertEquals($resolution, $method->get_resolution_record($grade->id)->to_record());
+        $gradinginfo = grade_get_grades($courseid, 'mod', 'assign', $instanceid, $student->id);
+        $this->assertNull($gradinginfo->items[0]->grades[$student->id]->grade);
     }
 }

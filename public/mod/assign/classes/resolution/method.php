@@ -314,6 +314,45 @@ abstract class method {
     abstract public function determine_calculation_method(\stdClass $grade): ?calculation_method;
 
     /**
+     * Resolve a grade preview for a selectable resolution without saving it.
+     *
+     * @param \stdClass $grade Grade record for this attempt.
+     * @param string $key Submitted select key.
+     * @return float|null Calculated grade, or null when a calculation is not available.
+     */
+    final public function resolve_grade_preview(\stdClass $grade, string $key): ?float {
+        if (!array_key_exists($key, $this->get_select_options($grade))) {
+            return null;
+        }
+
+        if ($key === '') {
+            $record = $this->get_resolution_record($grade->id);
+            return isset($record) || $grade->grade < 0 ? null : (float) $grade->grade;
+        }
+
+        if ($key === $this->get_manual_select_key() || str_starts_with($key, 'unavailable:')) {
+            return $grade->grade >= 0 ? (float) $grade->grade : null;
+        }
+
+        // Get the calculation method.
+        $isdefault = $key === $this->get_default_select_key();
+        if ($isdefault) {
+            $method = $this->determine_calculation_method($grade);
+        } else {
+            [$calculation] = explode(multi_instance_calculation_method::SEPARATOR, $key, 2);
+            $method = $this->get_calculation_method($calculation);
+        }
+
+        if (!isset($method) || ($isdefault && !$this->has_required_marks($grade))) {
+            return null;
+        }
+
+        // Calculate the grade.
+        $marks = $this->get_completed_mark_records($grade);
+        return $method->calculate_grade_preview($grade, $marks, $isdefault ? null : $key)?->value;
+    }
+
+    /**
      * Resolves and saves the agreed grade.
      *
      * @param \stdClass $grade Grade record for this attempt.

@@ -276,4 +276,11 @@ $functions = array(
             'capabilities'  => 'mod/assign:manageoverrides',
             'ajax'          => true,
         ],
+        'mod_assign_calculate_grade_resolution' => [
+            'classname'     => 'mod_assign\external\calculate_grade_resolution',
+            'description'   => 'Calculate a grade using a resolution method without saving it',
+            'type'          => 'read',
+            'capabilities'  => 'mod/assign:grade',
+            'ajax'          => true,
+        ],
 );

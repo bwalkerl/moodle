@@ -28,6 +28,9 @@ abstract class multi_instance_calculation_method extends calculation_method {
     /** @var string Separator used between identifiers in instance keys. */
     public const SEPARATOR = ':';
 
+    /** @var array|null Arguments used for the current calculation. */
+    private ?array $instancearguments = null;
+
     #[\Override]
     public static function supports_assignment_selection(): bool {
         return !empty(static::get_base_arguments());
@@ -49,7 +52,25 @@ abstract class multi_instance_calculation_method extends calculation_method {
      * @return array
      */
     final protected function get_instance_arguments(\stdClass $grade): array {
+        if (isset($this->instancearguments)) {
+            return $this->instancearguments;
+        }
         return $this->get_resolution_record($grade->id)?->get_calculation_arguments() ?: static::get_base_arguments();
+    }
+
+    #[\Override]
+    public function calculate_grade_preview(\stdClass $grade, array $markrecords, ?string $key = null): ?calculation_result {
+        $arguments = isset($key) ? static::get_arguments_from_key($key) : static::get_base_arguments();
+        if (!isset($arguments)) {
+            return null;
+        }
+
+        $this->instancearguments = $arguments;
+        try {
+            return $this->calculate_grade($grade, $markrecords);
+        } finally {
+            $this->instancearguments = null;
+        }
     }
 
     /**

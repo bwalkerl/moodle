@@ -29,4 +29,11 @@ class method extends \mod_assign\resolution\agreement_method {
     public function is_automatic(): bool {
         return false;
     }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function get_default_select_key(): string {
+        return '';
+    }
 }

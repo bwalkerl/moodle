@@ -70,6 +70,10 @@ class restore_assign_activity_structure_step extends restore_activity_structure_
             $paths[] = $grade;
             $this->add_subplugin_structure('assignfeedback', $grade);
             $this->add_subplugin_structure('assignresolution', $grade);
+            $paths[] = new restore_path_element(
+                'assign_resolution',
+                '/activity/assign/grades/grade/resolutions/resolution',
+            );
             $userflag = new restore_path_element('assign_userflag',
                                                    '/activity/assign/userflags/userflag');
             $paths[] = $userflag;
@@ -274,6 +278,21 @@ class restore_assign_activity_structure_step extends restore_activity_structure_
 
         $newitemid = $DB->insert_record('assign_mark', $data);
         $this->set_mapping('mark', $oldid, $newitemid);
+    }
+
+    /**
+     * Process resolution metadata restore.
+     *
+     * @param object $data Resolution data.
+     */
+    protected function process_assign_resolution($data): void {
+        global $DB;
+
+        $data = (object) $data;
+        $data->gradeid = $this->get_mappingid('grade', $data->gradeid);
+        $data->usermodified = $this->get_mappingid('user', $data->usermodified);
+        unset($data->id);
+        $DB->insert_record('assign_resolution', $data);
     }
 
     /**
